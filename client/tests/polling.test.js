@@ -23,13 +23,11 @@ test('polling gate ignores pending results after the component stops', async () 
   const gate = createPollingGate();
   let release;
   let applied = false;
-  const pending = gate.run(async () => {
+  const pending = gate.run(async isActive => {
     await new Promise(resolve => { release = resolve; });
-    if (gateIsActive) applied = true;
+    if (isActive()) applied = true;
   });
-  let gateIsActive = true;
   gate.stop();
-  gateIsActive = false;
   release();
   await pending;
   assert.equal(applied, false);
