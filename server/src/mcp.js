@@ -24,13 +24,13 @@ function makeServer(user) {
     const slug = await uniqueSlug(data.title);
     const { rows } = await query(
       `INSERT INTO proposals(user_id,slug,title,client_name,client_email,summary,sections,line_items,currency,valid_until,terms,status,source)
-       VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,'draft','claude') RETURNING id,title,status`,
+       VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,'draft','claude') RETURNING *`,
       [user.id,slug,data.title,data.client_name,data.client_email || null,data.summary,JSON.stringify(data.sections),JSON.stringify(data.line_items),data.currency,data.valid_until || null,data.terms]
     );
     const proposal = rows[0];
     await query('INSERT INTO proposal_events(proposal_id,type,detail) VALUES($1,$2,$3)', [proposal.id,'created',JSON.stringify({source:'claude'})]);
     const base = (process.env.BASE_URL || '').replace(/\/$/, '');
-    return text({ success: true, message: 'Proposal saved as a draft. A person must review and publish it.', id: proposal.id, title: proposal.title, status: proposal.status, editor_url: `${base}/proposals/${proposal.id}` });
+    return text({ success: true, message: 'Proposal saved as a draft. A person must review and publish it.', proposal: { ...proposal, total: totalOf(proposal.line_items || []) }, id: proposal.id, title: proposal.title, status: proposal.status, editor_url: `${base}/proposals/${proposal.id}` });
   });
 
   server.registerTool('update_proposal', {
@@ -53,17 +53,17 @@ function makeServer(user) {
       sets.push(`${cols[key]}=$${vals.length}${['sections','line_items'].includes(key) ? '::jsonb' : ''}`);
     }
     vals.push(id,user.id);
-    const {rows} = await query(`UPDATE proposals SET ${sets.join(',')},updated_at=NOW() WHERE id=$${vals.length-1} AND user_id=$${vals.length} AND status='draft' RETURNING id,title,status`, vals);
+    const {rows} = await query(`UPDATE proposals SET ${sets.join(',')},updated_at=NOW() WHERE id=${vals.length-1} AND user_id=${vals.length} AND status='draft' RETURNING *`, vals);
     if (!rows.length) return text({success:false,error:'Draft not found, or it is no longer editable.'});
     await query('INSERT INTO proposal_events(proposal_id,type,detail) VALUES($1,$2,$3)',[id,'edited',JSON.stringify({source:'claude',fields:allowed})]);
-    return text({success:true,proposal:rows[0]});
+    return text({success:true,message:'Proposal draft updated.',proposal:{...rows[0],total:totalOf(rows[0].line_items||[])},editor_url:`${(process.env.BASE_URL||'').replace(/\/$/,'')}/proposals/${rows[0].id}`});
   });
 
   server.registerTool('list_proposals', {
     title: 'List proposals', description: 'List the authenticated DealDesk user\'s proposals. Returns proposal id, title, client, status, view count, and total. No proposal content is generated.',
     inputSchema: { status: z.enum(['draft','published','accepted','declined']).optional() }
   }, async ({status}) => {
-    const {rows} = await query(`SELECT id,title,client_name AS client,status,view_count,
+    const {rows} = await query(`SELECT id,title,client_name AS client,status,view_count,source,created_at,updated_at,published_at,valid_until,follow_up_at,follow_up_note,
       COALESCE((SELECT SUM((x->>'quantity')::numeric*(x->>'unit_price')::numeric) FROM jsonb_array_elements(line_items) x),0) AS total,currency
       FROM proposals WHERE user_id=$1 AND ($2::text IS NULL OR status=$2) ORDER BY updated_at DESC LIMIT 100`, [user.id,status || null]);
     return text(rows.map(r=>({...r,total:Number(r.total)})));
@@ -73,7 +73,7 @@ function makeServer(user) {
     title: 'Get proposal details', description: 'Retrieve one of the authenticated user\'s full proposals, including its response and recent activity events. This tool does not write or publish anything.',
     inputSchema: { id: z.string().uuid() }
   }, async ({id}) => {
-    const {rows} = await query('SELECT id,title,client_name,client_email,summary,sections,line_items,currency,valid_until,terms,status,source,view_count,response_name,response_comment,responded_at,published_at,created_at,updated_at FROM proposals WHERE id=$1 AND user_id=$2',[id,user.id]);
+    const {rows} = await query('SELECT id,title,client_name,client_email,summary,sections,line_items,currency,valid_until,terms,status,source,view_count,response_name,response_comment,responded_at,published_at,follow_up_at,follow_up_note,created_at,updated_at FROM proposals WHERE id=$1 AND user_id=$2',[id,user.id]);
     if (!rows.length) return text({success:false,error:'Proposal not found.'});
     const events = await query('SELECT type,detail,created_at FROM proposal_events WHERE proposal_id=$1 ORDER BY created_at DESC LIMIT 20',[id]);
     return text({proposal:rows[0],total:totalOf(rows[0].line_items || []),events:events.rows});

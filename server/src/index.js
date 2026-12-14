@@ -21,5 +21,42 @@ app.post('/api/proposals/:id/publish',auth,asyncRoute(async(req,res)=>{const p=a
 app.post('/api/proposals/:id/unpublish',auth,asyncRoute(async(req,res)=>{const p=await ownedProposal(req.params.id,req.user.sub);if(!p)return res.status(404).json({error:'Proposal not found.'});if(p.status!=='published')return res.status(409).json({error:'Only a published proposal can be unpublished.'});const r=await query(`UPDATE proposals SET status='draft',updated_at=NOW() WHERE id=$1 AND user_id=$2 AND status='published' RETURNING *`,[p.id,req.user.sub]);await query('INSERT INTO proposal_events(proposal_id,type,detail) VALUES($1,$2,$3)',[p.id,'unpublished',JSON.stringify({by:'human'})]);res.json(cleanProposal(r.rows[0]));}));
 app.get('/api/public/:slug',asyncRoute(async(req,res)=>{const r=await query(`SELECT slug,title,client_name,summary,sections,line_items,currency,valid_until,terms,status,view_count,response_name,response_comment,responded_at,published_at,created_at FROM proposals WHERE slug=$1 AND status IN ('published','accepted','declined')`,[req.params.slug]);if(!r.rowCount)return res.status(404).json({error:'This proposal is not available.'});const p=r.rows[0];if(req.query.preview!=='1'&&p.status==='published'){const counted=await query("UPDATE proposals SET view_count=view_count+1 WHERE slug=$1 AND status='published' RETURNING id,view_count",[p.slug]);if(counted.rowCount){await query('INSERT INTO proposal_events(proposal_id,type,detail) VALUES($1,$2,$3)',[counted.rows[0].id,'viewed',JSON.stringify({})]);p.view_count=counted.rows[0].view_count;}}res.json(cleanProposal(p));}));
 app.post('/api/public/:slug/respond',asyncRoute(async(req,res)=>{const d=responseSchema.safeParse(req.body);if(!d.success)return res.status(400).json({error:'Enter your name and choose accept or decline.'});const r=await query(`UPDATE proposals SET status=$1,response_name=$2,response_comment=$3,responded_at=NOW(),updated_at=NOW() WHERE slug=$4 AND status='published' RETURNING id,status,response_name,response_comment,responded_at`,[d.data.action==='accept'?'accepted':'declined',d.data.name,d.data.comment||null,req.params.slug]);if(!r.rowCount)return res.status(409).json({error:'This proposal has already received a response or is no longer available.'});await query('INSERT INTO proposal_events(proposal_id,type,detail) VALUES($1,$2,$3)',[r.rows[0].id,r.rows[0].status,JSON.stringify({name:d.data.name,comment:d.data.comment||''})]);res.json({success:true,status:r.rows[0].status,response_name:r.rows[0].response_name,responded_at:r.rows[0].responded_at});}));
+app.put('/api/proposals/:id/follow-up',auth,asyncRoute(async(req,res)=>{
+ const p=await ownedProposal(req.params.id,req.user.sub);
+ if(!p)return res.status(404).json({error:'Proposal not found.'});
+ if(p.status!=='published')return res.status(409).json({error:'Follow-ups can only be scheduled for published proposals.'});
+ const raw=req.body?.follow_up_at;
+ const note=typeof req.body?.follow_up_note==='string'?req.body.follow_up_note.trim():'';
+ if(note.length>1000)return res.status(400).json({error:'Follow-up note must be 1,000 characters or fewer.'});
+ let when=null;
+ if(raw!==null&&raw!==''&&raw!==undefined){when=new Date(raw);if(Number.isNaN(when.getTime()))return res.status(400).json({error:'Choose a valid follow-up date and time.'});}
+ const r=await query('UPDATE proposals SET follow_up_at=$1,follow_up_note=$2,updated_at=NOW() WHERE id=$3 AND user_id=$4 AND status=\'published\' RETURNING id,status,follow_up_at,follow_up_note',[when,note,p.id,req.user.sub]);
+ const eventType=when?'follow_up_scheduled':'follow_up_cleared';
+ await query('INSERT INTO proposal_events(proposal_id,type,detail) VALUES($1,$2,$3)',[p.id,'edited',JSON.stringify({source:'human',change:eventType,follow_up_at:when,follow_up_note:note})]);
+ res.json(r.rows[0]);
+}));
+app.get('/api/activity',auth,asyncRoute(async(req,res)=>{
+ const limit=Math.min(100,Math.max(1,Number.parseInt(req.query.limit,10)||50));
+ const r=await query(`SELECT e.id,e.type,e.detail,e.created_at,p.id AS proposal_id,p.title,p.client_name,p.status
+ FROM proposal_events e JOIN proposals p ON p.id=e.proposal_id
+ WHERE p.user_id=$1 ORDER BY e.created_at DESC LIMIT $2`,[req.user.sub,limit]);
+ res.json(r.rows);
+}));
+app.get('/api/notifications',auth,asyncRoute(async(req,res)=>{
+ const r=await query(`SELECT * FROM (
+  SELECT 'claude_draft'::text AS type,p.id AS proposal_id,p.title,p.client_name,
+   'A Claude-created draft is ready for your review.'::text AS message,p.created_at AS happened_at
+  FROM proposals p WHERE p.user_id=$1 AND p.source='claude' AND p.status='draft'
+  UNION ALL
+  SELECT 'follow_up_due',p.id,p.title,p.client_name,
+   COALESCE(NULLIF(p.follow_up_note,''),'A scheduled client follow-up is due.') ,p.follow_up_at
+  FROM proposals p WHERE p.user_id=$1 AND p.status='published' AND p.follow_up_at IS NOT NULL AND p.follow_up_at<=NOW()
+  UNION ALL
+  SELECT 'client_response',p.id,p.title,p.client_name,
+   CASE WHEN p.status='accepted' THEN 'The client accepted this proposal.' ELSE 'The client declined this proposal.' END,p.responded_at
+  FROM proposals p WHERE p.user_id=$1 AND p.status IN ('accepted','declined') AND p.responded_at>=NOW()-INTERVAL '14 days'
+ ) items ORDER BY happened_at DESC LIMIT 50`,[req.user.sub]);
+ res.json(r.rows);
+}));
 app.use(express.static(clientDist,{index:false,maxAge:'1h'}));app.get('*',(req,res,next)=>{if(req.path.startsWith('/api/')||req.path.startsWith('/mcp/'))return next();res.sendFile(path.join(clientDist,'index.html'));});app.use((err,_req,res,_next)=>{console.error(err);if(res.headersSent)return;res.status(500).json({error:'Something went wrong. Please try again.'});});
 await initDb();const workspace=await query('SELECT id FROM users WHERE email=$1',['demo@dealdesk.app']);if(!workspace.rowCount){await query('INSERT INTO users(name,email,password_hash,mcp_token) VALUES($1,$2,$3,$4)',['DealDesk Workspace','demo@dealdesk.app','disabled',crypto.randomBytes(32).toString('hex')]);}app.listen(port,()=>console.log(`DealDesk listening on port ${port}`));

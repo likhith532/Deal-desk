@@ -9,7 +9,7 @@ DealDesk is a proposal workflow for freelancers and small agencies. Claude write
 4. Owner reviews and edits the draft in the dashboard (8-second refresh).
 5. Only a signed-in human can publish. There is no MCP publish tool.
 6. Client opens `/p/:slug` without login and accepts or declines.
-7. DealDesk records views, responses and activity.
+7. DealDesk records views, responses and activity. The owner can schedule follow-ups, review workspace activity and see actionable notifications.
 
 ## Stack
 React + Vite + React Router + plain CSS; Node.js ES modules + Express; Neon PostgreSQL via `pg`; official MCP SDK with stateless Streamable HTTP transport and Zod; bcryptjs + JWT; one Render web service.
@@ -72,13 +72,13 @@ Claude authors the complete text. DealDesk does not generate proposal content.
 ## API
 Auth: `POST /api/auth/register`, `POST /api/auth/login`, `GET /api/me`.
 
-Owner JWT routes: `GET/POST /api/proposals`, `GET/PUT/DELETE /api/proposals/:id`, `POST /api/proposals/:id/publish`, `POST /api/proposals/:id/unpublish`. Editing is allowed only for draft/published; accepted/declined proposals are locked. Delete is draft-only.
+Owner workspace routes: `GET/POST /api/proposals`, `GET/PUT/DELETE /api/proposals/:id`, `POST /api/proposals/:id/publish`, `POST /api/proposals/:id/unpublish`, `PUT /api/proposals/:id/follow-up`, `GET /api/activity`, and `GET /api/notifications`. Editing is allowed only for draft/published; accepted/declined proposals are locked. Delete is draft-only. Follow-ups can be scheduled only for published proposals and are stored on the proposal record.
 
 Public routes: `GET /api/public/:slug` (published/accepted/declined; `?preview=1` suppresses view count), `POST /api/public/:slug/respond` with `{action,name,comment}`.
 
 MCP: `POST /mcp/:token`; invalid token is 401; GET/DELETE are 405. Tools are create/update draft/list/get only. There is intentionally no publish tool.
 
-## Security
+## Operational workspace\n- Separate Overview, Proposals, Clients, Follow-ups, Insights, Activity and Claude MCP sections.\n- Follow-up dates and notes persist in PostgreSQL and appear in the owner queue.\n- Activity history is sourced from `proposal_events`; actionable notifications are derived from Claude-created drafts, due follow-ups and recent client responses.\n- Clients are summarized from saved proposal history; the app does not fabricate client records.\n\n## Security
 - bcrypt password hashing (cost 12), signed 7-day JWT, per-user ownership filters.
 - Random 256-bit MCP tokens.
 - 256 KB JSON body limit, Zod validation and bounded fields/arrays.
