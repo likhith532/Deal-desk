@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import './workspace-sections.css';
+import { filterAndSortProposals, proposalsToCsv } from './dashboard-utils.js';
 
 const API = '/api';
 const money = (amount, currency = 'USD') => new Intl.NumberFormat(undefined, { style: 'currency', currency, maximumFractionDigits: 2 }).format(Number(amount || 0));
@@ -54,17 +55,24 @@ function ProposalsSection() {
   const { proposals, loading, error, updatedAt, refresh } = useProposals();
   const [query, setQuery] = useState('');
   const [status, setStatus] = useState('all');
-  const rows = useMemo(() => proposals.filter(p => (status === 'all' || p.status === status) && [p.title, p.client_name, p.client_email].join(' ').toLowerCase().includes(query.toLowerCase())).sort((a,b) => new Date(b.updated_at) - new Date(a.updated_at)), [proposals, query, status]);
+  const [sort, setSort] = useState('updated');
+  const rows = useMemo(() => filterAndSortProposals(proposals, { query, status, sort }), [proposals, query, status, sort]);
+  function exportCsv() {
+    const blob = new Blob([proposalsToCsv(rows)], { type: 'text/csv;charset=utf-8' });
+    const url = URL.createObjectURL(blob); const anchor = document.createElement('a');
+    anchor.href = url; anchor.download = 'dealdesk-proposals.csv'; anchor.click(); URL.revokeObjectURL(url);
+  }
   const filters = ['all', 'draft', 'published', 'accepted', 'declined'];
   return <>
     <PageHeader eyebrow="WORK MANAGEMENT" title="Proposals" description="Review every draft, published proposal and client decision in one place." action={<Link className="btn btn-primary" to="/proposals/new">＋ New proposal</Link>} />
     <Notice error={error}/>
     <div className="workspace-metric-row"><div><strong>{proposals.length}</strong><span>Total proposals</span></div><div><strong>{proposals.filter(p=>p.status==='draft').length}</strong><span>Drafts</span></div><div><strong>{proposals.filter(p=>p.status==='published').length}</strong><span>Awaiting response</span></div><div><strong>{proposals.filter(p=>p.status==='accepted').length}</strong><span>Accepted</span></div></div>
-    <section className="workspace-panel"><div className="workspace-toolbar"><input aria-label="Search proposals" placeholder="Search proposal or client…" value={query} onChange={e=>setQuery(e.target.value)}/><button className="btn btn-outline" onClick={()=>refresh(true)} disabled={loading}>↻ Refresh</button></div><div className="workspace-filters">{filters.map(f=><button key={f} className={status===f?'selected':''} onClick={()=>setStatus(f)}>{f==='all'?'All':f[0].toUpperCase()+f.slice(1)} <span>{f==='all'?proposals.length:proposals.filter(p=>p.status===f).length}</span></button>)}</div>{loading?<Loading/>:<ProposalTable rows={rows} emptyTitle={proposals.length?'No matching proposals':'No proposals created yet'} emptyText={proposals.length?'Try another search or status filter.':'Your proposals will appear here after you create one or connect Claude.'}/>}<div className="workspace-footnote">{updatedAt?'Last synced ' + updatedAt.toLocaleTimeString(): 'Waiting for first sync'} · Refreshes every 8 seconds</div></section>
+    <section className="workspace-panel"><div className="workspace-toolbar"><input aria-label="Search proposals" placeholder="Search proposal or client…" value={query} onChange={e=>setQuery(e.target.value)}/><div className="workspace-toolbar-actions"><label className="workspace-sort">Sort<select value={sort} onChange={e=>setSort(e.target.value)}><option value="updated">Recently updated</option><option value="total">Highest value</option><option value="views">Most viewed</option><option value="title">Title A–Z</option></select></label><button className="btn btn-outline" onClick={exportCsv} disabled={!rows.length}>Export CSV</button><button className="btn btn-outline" onClick={()=>refresh(true)} disabled={loading}>↻ Refresh</button></div></div><div className="workspace-filters">{filters.map(f=><button key={f} className={status===f?'selected':''} onClick={()=>setStatus(f)}>{f==='all'?'All':f[0].toUpperCase()+f.slice(1)} <span>{f==='all'?proposals.length:proposals.filter(p=>p.status===f).length}</span></button>)}</div>{loading?<Loading/>:<ProposalTable rows={rows} emptyTitle={proposals.length?'No matching proposals':'No proposals created yet'} emptyText={proposals.length?'Try another search or status filter.':'Your proposals will appear here after you create one or connect Claude.'}/>}<div className="workspace-footnote">{updatedAt?'Last synced ' + updatedAt.toLocaleTimeString(): 'Waiting for first sync'} · Refreshes every 8 seconds</div></section>
   </>;
 }
 function ClientsSection() {
   const { proposals, loading, error, updatedAt } = useProposals();
+  const [query,setQuery] = useState('');
   const clients = useMemo(() => {
     const map = new Map();
     proposals.forEach(p => {
@@ -76,11 +84,12 @@ function ClientsSection() {
     });
     return [...map.values()].sort((a,b)=>b.proposals.length-a.proposals.length);
   }, [proposals]);
+  const visibleClients = clients.filter(c => [c.name,c.email].filter(Boolean).join(' ').toLowerCase().includes(query.toLowerCase()));
   return <>
     <PageHeader eyebrow="RELATIONSHIPS" title="Clients" description="A client directory built from your proposal history, with each relationship's work and value." action={<Link className="btn btn-primary" to="/proposals/new">＋ New proposal</Link>}/>
     <Notice error={error}/>
     <div className="workspace-metric-row"><div><strong>{clients.length}</strong><span>Unique clients</span></div><div><strong>{proposals.length}</strong><span>Proposals created</span></div><div><strong>{proposals.filter(p=>p.status==='accepted').length}</strong><span>Accepted work</span></div></div>
-    {loading?<Loading/>:clients.length===0?<Empty title="Your client directory is ready" detail="Create a proposal and its client will automatically appear here." action={<Link className="btn btn-primary" to="/proposals/new">＋ Create first proposal</Link>}/>:<div className="client-directory">{clients.map(c=><article className="client-record" key={c.email||c.name}><div className="client-record-head"><span className="client-record-avatar">{(c.name||'C').slice(0,1).toUpperCase()}</span><div><h2>{c.name}</h2><p>{c.email||'No email saved'}</p></div><span className="client-record-count">{c.proposals.length} proposal{c.proposals.length===1?'':'s'}</span></div><div className="client-record-stats"><div><small>Accepted</small><b>{c.proposals.filter(p=>p.status==='accepted').length}</b></div><div><small>Awaiting response</small><b>{c.proposals.filter(p=>p.status==='published').length}</b></div><div><small>Drafts</small><b>{c.proposals.filter(p=>p.status==='draft').length}</b></div><div><small>Latest activity</small><b>{dateLabel(c.proposals.map(p=>p.updated_at).sort().at(-1))}</b></div></div><div className="client-record-work"><b>Proposal history</b>{c.proposals.sort((a,b)=>new Date(b.updated_at)-new Date(a.updated_at)).map(p=><Link to={'/proposals/'+p.id} key={p.id}><span>{p.title}<small>{dateLabel(p.updated_at)}</small></span><span className={'status status-'+p.status}>{p.status}</span><strong>{money(total(p),p.currency)}</strong></Link>)}</div></article>)}</div>}
+    {loading?<Loading/>:clients.length===0?<Empty title="Your client directory is ready" detail="Create a proposal and its client will automatically appear here." action={<Link className="btn btn-primary" to="/proposals/new">＋ Create first proposal</Link>}/>:<><div className="workspace-toolbar client-search"><input aria-label="Search clients" placeholder="Search client name or email…" value={query} onChange={e=>setQuery(e.target.value)}/><span>{visibleClients.length} of {clients.length} clients</span></div>{visibleClients.length===0?<Empty title="No matching clients" detail="Try a different name or email address."/>:<div className="client-directory">{visibleClients.map(c=><article className="client-record" key={c.email||c.name}><div className="client-record-head"><span className="client-record-avatar">{(c.name||'C').slice(0,1).toUpperCase()}</span><div><h2>{c.name}</h2><p>{c.email||'No email saved'}</p></div><span className="client-record-count">{c.proposals.length} proposal{c.proposals.length===1?'':'s'}</span></div><div className="client-record-stats"><div><small>Accepted</small><b>{c.proposals.filter(p=>p.status==='accepted').length}</b></div><div><small>Awaiting response</small><b>{c.proposals.filter(p=>p.status==='published').length}</b></div><div><small>Drafts</small><b>{c.proposals.filter(p=>p.status==='draft').length}</b></div><div><small>Latest activity</small><b>{dateLabel(c.proposals.map(p=>p.updated_at).sort().at(-1))}</b></div></div><div className="client-record-work"><b>Proposal history</b>{c.proposals.sort((a,b)=>new Date(b.updated_at)-new Date(a.updated_at)).map(p=><Link to={'/proposals/'+p.id} key={p.id}><span>{p.title}<small>{dateLabel(p.updated_at)}</small></span><span className={'status status-'+p.status}>{p.status}</span><strong>{money(total(p),p.currency)}</strong></Link>)}</div></article>)}</div>}</>}
     <div className="workspace-footnote">{updatedAt?'Client records synced ' + updatedAt.toLocaleTimeString():''} · Based on saved proposals; no separate client records are invented.</div>
   </>;
 }
