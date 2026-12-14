@@ -2,7 +2,7 @@ services:
   - type: web
     name: dealdesk
     runtime: node
-    plan: starter
+    plan: free
     buildCommand: npm --prefix client install && npm --prefix client run build && npm --prefix server install
     startCommand: npm --prefix server start
     healthCheckPath: /healthz

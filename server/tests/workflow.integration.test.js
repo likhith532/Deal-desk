@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
+import jwt from 'jsonwebtoken';
 
 const databaseUrl = process.env.TEST_DATABASE_URL;
 test('DealDesk MCP-to-dashboard workflow persists securely in isolated PostgreSQL', { skip: !databaseUrl }, async t => {
@@ -72,6 +73,21 @@ test('DealDesk MCP-to-dashboard workflow persists securely in isolated PostgreSQ
   try {
     const owner = await register('Owner');
     const other = await register('Other');
+
+    const invalidLogin = await api('/api/auth/login', {
+      method: 'POST', body: JSON.stringify({ email: owner.email, password: 'incorrect-password' })
+    });
+    assert.equal(invalidLogin.response.status, 401, 'invalid credentials are rejected');
+    const invalidJwt = await api('/api/proposals', { token: 'not-a-valid-jwt' });
+    assert.equal(invalidJwt.response.status, 401, 'invalid JWTs are rejected');
+    const expiredJwt = jwt.sign({ sub: owner.user.id }, process.env.JWT_SECRET, { expiresIn: -1 });
+    const expiredSession = await api('/api/proposals', { token: expiredJwt });
+    assert.equal(expiredSession.response.status, 401, 'expired JWTs are rejected');
+    const invalidMcp = await mcp('not-a-real-mcp-token', {
+      jsonrpc: '2.0', id: 99, method: 'initialize',
+      params: { protocolVersion: '2024-11-05', capabilities: {}, clientInfo: { name: 'Invalid token test', version: '1.0.0' } }
+    });
+    assert.equal(invalidMcp.response.status, 401, 'invalid MCP tokens are rejected');
 
     const unauthenticated = await api('/api/proposals');
     assert.equal(unauthenticated.response.status, 401, 'workspace APIs require authentication');
