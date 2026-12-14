@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import './workspace-sections.css';
 import { filterAndSortProposals, proposalsToCsv } from './dashboard-utils.js';
+import { createPollingGate } from './polling.js';
 
 const API = '/api';
 const money = (amount, currency = 'USD') => new Intl.NumberFormat(undefined, { style: 'currency', currency, maximumFractionDigits: 2 }).format(Number(amount || 0));
@@ -26,23 +27,20 @@ function useProposals() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [updatedAt, setUpdatedAt] = useState(null);
-  const inFlight = useRef(false);
-  const active = useRef(true);
-  const refresh = async (showLoading = false) => {
-    if (inFlight.current) return;
-    inFlight.current = true;
-    if (showLoading && active.current) setLoading(true);
+  const pollGate = useRef(createPollingGate());
+  const refresh = async (showLoading = false) => pollGate.current.run(async() => {
+    if (showLoading) setLoading(true);
     try {
       const rows = await get('/proposals');
-      if (active.current) { setProposals(rows); setError(''); setUpdatedAt(new Date()); }
-    } catch (err) { if (active.current) setError(err.message); }
-    finally { inFlight.current = false; if (active.current) setLoading(false); }
-  };
+      setProposals(rows); setError(''); setUpdatedAt(new Date());
+    } catch (err) { setError(err.message); }
+    finally { setLoading(false); }
+  });
   useEffect(() => {
-    active.current = true;
+    pollGate.current.start();
     refresh(true);
     const timer = setInterval(() => refresh(false), 8000);
-    return () => { active.current = false; clearInterval(timer); };
+    return () => { pollGate.current.stop(); clearInterval(timer); };
   }, []);
   return { proposals, loading, error, updatedAt, refresh };
 }
@@ -162,19 +160,18 @@ function ActivitySection() {
   const [loading,setLoading] = useState(true);
   const [error,setError] = useState('');
   const [updatedAt,setUpdatedAt] = useState(null);
-  const inFlight=useRef(false);
-  const active=useRef(true);
+  const pollGate=useRef(createPollingGate());
   async function refresh(showLoading=false) {
-    if(inFlight.current)return;
-    inFlight.current=true;
-    if(showLoading&&active.current)setLoading(true);
-    try {
-      const [activityRows,notificationRows] = await Promise.all([get('/activity?limit=100'),get('/notifications')]);
-      if(active.current){setEvents(activityRows);setNotifications(notificationRows);setError('');setUpdatedAt(new Date());}
-    } catch(err) { if(active.current)setError(err.message); }
-    finally { inFlight.current=false;if(active.current)setLoading(false); }
+    return pollGate.current.run(async()=>{
+      if(showLoading)setLoading(true);
+      try {
+        const [activityRows,notificationRows] = await Promise.all([get('/activity?limit=100'),get('/notifications')]);
+        setEvents(activityRows);setNotifications(notificationRows);setError('');setUpdatedAt(new Date());
+      } catch(err) { setError(err.message); }
+      finally { setLoading(false); }
+    });
   }
-  useEffect(()=>{active.current=true;refresh(true);const timer=setInterval(()=>refresh(false),8000);return()=>{active.current=false;clearInterval(timer);};},[]);
+  useEffect(()=>{pollGate.current.start();refresh(true);const timer=setInterval(()=>refresh(false),8000);return()=>{pollGate.current.stop();clearInterval(timer);};},[]);
   const labels = {created:'Proposal created',edited:'Proposal updated',published:'Published to client',unpublished:'Unpublished',viewed:'Client viewed proposal',accepted:'Client accepted',declined:'Client declined'};
   return <>
     <PageHeader eyebrow="WORKSPACE UPDATES" title="Activity & notifications" description="A live record of Claude drafts, human changes, client engagement and follow-up actions." action={<button className="btn btn-outline" onClick={()=>refresh(true)} disabled={loading}>↻ Refresh</button>}/>
