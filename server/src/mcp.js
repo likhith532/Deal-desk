@@ -63,7 +63,7 @@ function makeServer(user) {
       return result.rows[0];
     });
     if (!updated) return text({success:false,error:'Draft not found, or it is no longer editable.'});
-    return text({success:true,message:'Proposal draft updated.',proposal:{...updated,total:totalOf(updated.line_items||[])},editor_url:`${(process.env.BASE_URL||'').replace(/\\/$/,'')}/proposals/${updated.id}`});
+    return text({success:true,message:'Proposal draft updated.',proposal:{...updated,total:totalOf(updated.line_items||[])},editor_url:`${(process.env.BASE_URL||'').replace(/\/$/,'')}/proposals/${updated.id}`});
   });
 
   server.registerTool('list_proposals', {
