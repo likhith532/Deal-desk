@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
+import { isInitializeRequest } from '@modelcontextprotocol/sdk/types.js';
 import { query, uniqueSlug } from './db.js';
 import { proposalSchema, totalOf } from './validation.js';
 
@@ -86,6 +87,7 @@ export async function handleMcp(req,res) {
   if (req.method === 'GET' || req.method === 'DELETE') return res.status(405).set('Allow','POST').json({error:'Method not allowed.'});
   if (req.method !== 'POST') return res.status(405).set('Allow','POST').json({error:'Method not allowed.'});
   const user = auth.rows[0];
+  if (req.body?.method === 'initialize' && !isInitializeRequest(req.body)) return res.status(400).json({error:'Invalid MCP initialization request.'});
   const transport = new StreamableHTTPServerTransport({sessionIdGenerator:undefined,enableJsonResponse:true});
   const server = makeServer(user);
   res.on('close',()=>{transport.close();server.close();});
