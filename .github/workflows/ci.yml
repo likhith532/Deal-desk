@@ -3,7 +3,7 @@ name: DealDesk CI
 on:
   workflow_dispatch:
   push:
-    branches: [main, fix/reliable-sync-integration-tests, feat/dashboard-refresh, feat/operational-workspace, security/restore-auth]
+    branches: [main, audit/npm-security-check, fix/reliable-sync-integration-tests, feat/dashboard-refresh, feat/operational-workspace, security/restore-auth]
   pull_request:
     branches: [main]
 
@@ -41,6 +41,28 @@ jobs:
         run: npm run build
       - name: Run dashboard utility and PostgreSQL workflow integration tests
         run: npm test
+      - name: Run complete npm dependency security audits
+        shell: bash
+        run: |
+          set +e
+          npm install --package-lock-only --ignore-scripts --no-audit
+          ROOT_INSTALL_STATUS=$?
+          npm audit --json > /tmp/dealdesk-root-audit.json
+          ROOT_AUDIT_STATUS=$?
+          npm audit --prefix client --json > /tmp/dealdesk-client-audit.json
+          CLIENT_AUDIT_STATUS=$?
+          npm audit --prefix server --json > /tmp/dealdesk-server-audit.json
+          SERVER_AUDIT_STATUS=$?
+          echo '===== ROOT npm audit --json ====='
+          cat /tmp/dealdesk-root-audit.json
+          echo '===== CLIENT npm audit --json ====='
+          cat /tmp/dealdesk-client-audit.json
+          echo '===== SERVER npm audit --json ====='
+          cat /tmp/dealdesk-server-audit.json
+          if [ $ROOT_INSTALL_STATUS -ne 0 ] || [ $ROOT_AUDIT_STATUS -ne 0 ] || [ $CLIENT_AUDIT_STATUS -ne 0 ] || [ $SERVER_AUDIT_STATUS -ne 0 ]; then
+            echo 'Dependency audit failed; do not deploy until reviewed.'
+            exit 1
+          fi
       - name: Check server JavaScript syntax
         run: |
           node --check server/src/index.js
