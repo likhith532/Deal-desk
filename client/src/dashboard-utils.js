@@ -2,8 +2,7 @@ export function filterAndSortProposals(proposals, { query = '', status = 'all', 
   const needle = query.trim().toLocaleLowerCase();
   const filtered = (proposals || []).filter(proposal => {
     const matchesStatus = status === 'all' || proposal.status === status;
-    const haystack = [proposal.title, proposal.client_name, proposal.client_email]
-      .filter(Boolean).join(' ').toLocaleLowerCase();
+    const haystack = [proposal.title, proposal.client_name, proposal.client_email].filter(Boolean).join(' ').toLocaleLowerCase();
     return matchesStatus && (!needle || haystack.includes(needle));
   });
   const sorted = [...filtered];
@@ -24,14 +23,14 @@ export function proposalsToCsv(proposals) {
   ];
   const cell = value => {
     const text = String(value ?? '');
-    return /[",\\r\\n]/.test(text) ? '"' + text.replace(/"/g, '""') + '"' : text;
+    return /[",\r\n]/.test(text) ? '"' + text.replace(/"/g, '""') + '"' : text;
   };
-  return [columns.map(([heading]) => cell(heading)).join(','), ...(proposals || []).map(p => columns.map(([, get]) => cell(get(p))).join(','))].join('\\r\\n');
+  return [columns.map(([heading]) => cell(heading)).join(','), ...(proposals || []).map(p => columns.map(([, get]) => cell(get(p))).join(','))].join('\r\n');
 }
 
 export function buildDuplicatePayload(proposal) {
   return {
-    title: `${proposal.title || 'Untitled proposal'} (Copy)`,
+    title: String(proposal.title || 'Untitled proposal') + ' (Copy)',
     client_name: proposal.client_name || '',
     client_email: proposal.client_email || '',
     summary: proposal.summary || '',
