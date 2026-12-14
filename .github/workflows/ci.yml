@@ -63,6 +63,10 @@ jobs:
             echo 'Dependency audit failed; do not deploy until reviewed.'
             exit 1
           fi
+      - name: Verify patched dependency versions and paths
+        run: |
+          npm ls --prefix client react-router-dom react-router
+          npm ls --prefix server zod @modelcontextprotocol/sdk
       - name: Check server JavaScript syntax
         run: |
           node --check server/src/index.js
