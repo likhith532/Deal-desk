@@ -1,0 +1,21 @@
+services:
+  - type: web
+    name: dealdesk
+    runtime: node
+    plan: starter
+    buildCommand: npm --prefix client install && npm --prefix client run build && npm --prefix server install
+    startCommand: npm --prefix server start
+    healthCheckPath: /healthz
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: DATABASE_URL
+        sync: false
+      - key: JWT_SECRET
+        generateValue: true
+      - key: BASE_URL
+        sync: false
+      - key: SEED_DEMO
+        value: "true"
+      - key: PORT
+        value: "10000"
