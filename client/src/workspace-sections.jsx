@@ -8,13 +8,15 @@ const money = (amount, currency = 'USD') => new Intl.NumberFormat(undefined, { s
 const dateLabel = value => value ? new Date(value).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' }) : '—';
 const total = p => Number(p.total ?? (p.line_items || []).reduce((sum, item) => sum + Number(item.quantity || 0) * Number(item.unit_price || 0), 0));
 async function get(url) {
-  const response = await fetch(API + url);
+  const token = localStorage.getItem('dealdesk_token');
+  const response = await fetch(API + url, { headers: token ? { Authorization: 'Bearer ' + token } : {} });
   const data = await response.json().catch(() => ({}));
   if (!response.ok) throw new Error(data.error || 'Could not load this section.');
   return data;
 }
 async function put(url, body) {
-  const response = await fetch(API + url, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  const token = localStorage.getItem('dealdesk_token');
+  const response = await fetch(API + url, { method: 'PUT', headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: 'Bearer ' + token } : {}) }, body: JSON.stringify(body) });
   const data = await response.json().catch(() => ({}));
   if (!response.ok) throw new Error(data.error || 'Could not save this change.');
   return data;
