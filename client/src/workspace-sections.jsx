@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import './workspace-sections.css';
 import { filterAndSortProposals, proposalsToCsv } from './dashboard-utils.js';
@@ -9,14 +9,14 @@ const dateLabel = value => value ? new Date(value).toLocaleDateString(undefined,
 const total = p => Number(p.total ?? (p.line_items || []).reduce((sum, item) => sum + Number(item.quantity || 0) * Number(item.unit_price || 0), 0));
 async function get(url) {
   const token = localStorage.getItem('dealdesk_token');
-  const response = await fetch(API + url, { headers: token ? { Authorization: 'Bearer ' + token } : {} });
+  const response = await fetch(API + url, { cache: 'no-store', headers: { 'Cache-Control': 'no-cache', Pragma: 'no-cache', ...(token ? { Authorization: 'Bearer ' + token } : {}) } });
   const data = await response.json().catch(() => ({}));
   if (!response.ok) throw new Error(data.error || 'Could not load this section.');
   return data;
 }
 async function put(url, body) {
   const token = localStorage.getItem('dealdesk_token');
-  const response = await fetch(API + url, { method: 'PUT', headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: 'Bearer ' + token } : {}) }, body: JSON.stringify(body) });
+  const response = await fetch(API + url, { method: 'PUT', cache: 'no-store', headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-cache', Pragma: 'no-cache', ...(token ? { Authorization: 'Bearer ' + token } : {}) }, body: JSON.stringify(body) });
   const data = await response.json().catch(() => ({}));
   if (!response.ok) throw new Error(data.error || 'Could not save this change.');
   return data;
@@ -26,20 +26,23 @@ function useProposals() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [updatedAt, setUpdatedAt] = useState(null);
+  const inFlight = useRef(false);
+  const active = useRef(true);
   const refresh = async (showLoading = false) => {
-    if (showLoading) setLoading(true);
+    if (inFlight.current) return;
+    inFlight.current = true;
+    if (showLoading && active.current) setLoading(true);
     try {
       const rows = await get('/proposals');
-      setProposals(rows);
-      setError('');
-      setUpdatedAt(new Date());
-    } catch (err) { setError(err.message); }
-    finally { setLoading(false); }
+      if (active.current) { setProposals(rows); setError(''); setUpdatedAt(new Date()); }
+    } catch (err) { if (active.current) setError(err.message); }
+    finally { inFlight.current = false; if (active.current) setLoading(false); }
   };
   useEffect(() => {
+    active.current = true;
     refresh(true);
     const timer = setInterval(() => refresh(false), 8000);
-    return () => clearInterval(timer);
+    return () => { active.current = false; clearInterval(timer); };
   }, []);
   return { proposals, loading, error, updatedAt, refresh };
 }
@@ -159,15 +162,19 @@ function ActivitySection() {
   const [loading,setLoading] = useState(true);
   const [error,setError] = useState('');
   const [updatedAt,setUpdatedAt] = useState(null);
+  const inFlight=useRef(false);
+  const active=useRef(true);
   async function refresh(showLoading=false) {
-    if(showLoading)setLoading(true);
+    if(inFlight.current)return;
+    inFlight.current=true;
+    if(showLoading&&active.current)setLoading(true);
     try {
       const [activityRows,notificationRows] = await Promise.all([get('/activity?limit=100'),get('/notifications')]);
-      setEvents(activityRows);setNotifications(notificationRows);setError('');setUpdatedAt(new Date());
-    } catch(err) { setError(err.message); }
-    finally { setLoading(false); }
+      if(active.current){setEvents(activityRows);setNotifications(notificationRows);setError('');setUpdatedAt(new Date());}
+    } catch(err) { if(active.current)setError(err.message); }
+    finally { inFlight.current=false;if(active.current)setLoading(false); }
   }
-  useEffect(()=>{refresh(true);const timer=setInterval(()=>refresh(false),8000);return()=>clearInterval(timer);},[]);
+  useEffect(()=>{active.current=true;refresh(true);const timer=setInterval(()=>refresh(false),8000);return()=>{active.current=false;clearInterval(timer);};},[]);
   const labels = {created:'Proposal created',edited:'Proposal updated',published:'Published to client',unpublished:'Unpublished',viewed:'Client viewed proposal',accepted:'Client accepted',declined:'Client declined'};
   return <>
     <PageHeader eyebrow="WORKSPACE UPDATES" title="Activity & notifications" description="A live record of Claude drafts, human changes, client engagement and follow-up actions." action={<button className="btn btn-outline" onClick={()=>refresh(true)} disabled={loading}>↻ Refresh</button>}/>
