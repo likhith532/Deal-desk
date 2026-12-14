@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { BrowserRouter, Link, NavLink, Navigate, Route, Routes, useNavigate, useParams } from 'react-router-dom';
 import WorkspaceSection from './workspace-sections.jsx';
@@ -11,7 +11,7 @@ const money=(amount,currency='USD')=>new Intl.NumberFormat(undefined,{style:'cur
 const dateLabel=value=>value?new Date(value).toLocaleDateString(undefined,{year:'numeric',month:'short',day:'numeric'}):'—';
 const totalOf=items=>(items||[]).reduce((sum,item)=>sum+Number(item.quantity||0)*Number(item.unit_price||0),0);
 const initialProposal={title:'',client_name:'',client_email:'',summary:'',sections:[],line_items:[{description:'',quantity:1,unit_price:0}],currency:'USD',valid_until:'',terms:''};
-async function request(url,options={}){const token=localStorage.getItem('dealdesk_token');const headers={...(options.body?{'Content-Type':'application/json'}:{}),...(token?{Authorization:'Bearer '+token}:{}),...options.headers};const res=await fetch(`${API}${url}`,{...options,headers});if(res.status===204)return null;const data=await res.json().catch(()=>({error:'The server returned an invalid response.'}));if(!res.ok){const error=new Error(data.error||'Request failed.');error.status=res.status;error.details=data.details;throw error;}return data;}
+async function request(url,options={}){const token=localStorage.getItem('dealdesk_token');const headers={'Cache-Control':'no-cache','Pragma':'no-cache',...(options.body?{'Content-Type':'application/json'}:{}),...(token?{Authorization:'Bearer '+token}:{}),...options.headers};const res=await fetch(`${API}${url}`,{...options,cache:'no-store',headers});if(res.status===204)return null;const data=await res.json().catch(()=>({error:'The server returned an invalid response.'}));if(!res.ok){const error=new Error(data.error||'Request failed.');error.status=res.status;error.details=data.details;throw error;}return data;}
 function ErrorMessage({children}){return children?<div className="alert" role="alert">{children}</div>:null;}
 function Spinner(){return <div className="loading"><span className="spinner"/> Loading DealDesk…</div>;}
 function Logo({light=false}){return <Link to="/" className={`brand ${light?'brand-light':''}`}><span className="brand-mark">d</span><span>dealdesk</span></Link>;}
@@ -36,20 +36,23 @@ function Dashboard({session}) {
   const [loading,setLoading]=useState(true);
   const [error,setError]=useState('');
   const [lastUpdated,setLastUpdated]=useState(null);
+  const inFlight=useRef(false);
+  const active=useRef(true);
   const load=async(showLoading=false)=>{
-    if(showLoading)setLoading(true);
+    if(inFlight.current)return;
+    inFlight.current=true;
+    if(showLoading&&active.current)setLoading(true);
     try{
       const rows=await request('/proposals');
-      setProposals(rows);
-      setError('');
-      setLastUpdated(new Date());
-    }catch(e){setError(e.message);}
-    finally{setLoading(false);}
+      if(active.current){setProposals(rows);setError('');setLastUpdated(new Date());}
+    }catch(e){if(active.current)setError(e.message);}
+    finally{inFlight.current=false;if(active.current)setLoading(false);}
   };
   useEffect(()=>{
+    active.current=true;
     load(true);
     const timer=setInterval(()=>load(false),8000);
-    return()=>clearInterval(timer);
+    return()=>{active.current=false;clearInterval(timer);};
   },[]);
   const counts=useMemo(()=>({
     all:proposals.length,
