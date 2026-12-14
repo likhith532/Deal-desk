@@ -6,11 +6,48 @@ dotenv.config({path:path.resolve(appDir,'../../.env')});
 import express from 'express';
 import cors from 'cors';
 import crypto from 'node:crypto';
+import bcrypt from 'bcryptjs';
+import jwt from 'jsonwebtoken';
 import {initDb,query,uniqueSlug} from './db.js';
 import {proposalSchema,responseSchema,totalOf} from './validation.js';
 import {handleMcp} from './mcp.js';
 const app=express();const port=Number(process.env.PORT||3000);const clientDist=path.resolve(appDir,'../../client/dist');app.disable('x-powered-by');app.use(cors({origin:process.env.NODE_ENV==='production'?false:true}));app.use(express.json({limit:'256kb',strict:true}));app.use('/mcp/:token',handleMcp);app.get('/healthz',async(_req,res)=>{try{await query('SELECT 1');res.json({status:'ok'});}catch{res.status(503).json({status:'unavailable'});}});
-function asyncRoute(fn){return(req,res,next)=>Promise.resolve(fn(req,res,next)).catch(next);}function auth(req,res,next){query('SELECT id,name,email FROM users WHERE email=$1',['demo@dealdesk.app']).then(r=>{if(!r.rowCount)return res.status(503).json({error:'The DealDesk workspace is not initialized.'});req.user={sub:r.rows[0].id,name:r.rows[0].name,email:r.rows[0].email};next();}).catch(next);}function publicBase(req){return(process.env.BASE_URL||`${req.protocol}://${req.get('host')}`).replace(/\/$/,'');}function cleanProposal(row){return{...row,total:totalOf(row.line_items||[])};}async function ownedProposal(id,userId){const r=await query('SELECT * FROM proposals WHERE id=$1 AND user_id=$2',[id,userId]);return r.rows[0];}
+function asyncRoute(fn){return(req,res,next)=>Promise.resolve(fn(req,res,next)).catch(next);}
+function auth(req,res,next){
+ const header=req.get('authorization')||'';
+ if(!header.startsWith('Bearer '))return res.status(401).json({error:'Sign in to access this workspace.'});
+ let payload;
+ try{payload=jwt.verify(header.slice(7),process.env.JWT_SECRET);}catch{return res.status(401).json({error:'Your session is invalid or expired. Please sign in again.'});}
+ if(!payload?.sub)return res.status(401).json({error:'Your session is invalid. Please sign in again.'});
+ query('SELECT id,name,email FROM users WHERE id=$1',[payload.sub]).then(r=>{
+  if(!r.rowCount)return res.status(401).json({error:'Account not found. Please sign in again.'});
+  req.user={sub:r.rows[0].id,name:r.rows[0].name,email:r.rows[0].email};next();
+ }).catch(next);
+}
+function issueToken(user){return jwt.sign({sub:user.id},process.env.JWT_SECRET,{expiresIn:'7d'});}
+app.post('/api/auth/register',asyncRoute(async(req,res)=>{
+ const name=typeof req.body?.name==='string'?req.body.name.trim():'';
+ const email=typeof req.body?.email==='string'?req.body.email.trim().toLowerCase():'';
+ const password=typeof req.body?.password==='string'?req.body.password:'';
+ if(name.length<2||name.length>100||!/^\S+@\S+\.\S+$/.test(email)||email.length>254||password.length<8||Buffer.byteLength(password,'utf8')>72)
+  return res.status(400).json({error:'Enter a valid name, email address and password (8–72 bytes).'});
+ const passwordHash=await bcrypt.hash(password,12);
+ try{
+  const created=await query('INSERT INTO users(name,email,password_hash,mcp_token) VALUES($1,$2,$3,$4) RETURNING id,name,email',[name,email,passwordHash,crypto.randomBytes(32).toString('hex')]);
+  const user=created.rows[0];res.status(201).json({token:issueToken(user),user});
+ }catch(error){if(error.code==='23505')return res.status(409).json({error:'An account with this email already exists.'});throw error;}
+}));
+app.post('/api/auth/login',asyncRoute(async(req,res)=>{
+ const email=typeof req.body?.email==='string'?req.body.email.trim().toLowerCase():'';
+ const password=typeof req.body?.password==='string'?req.body.password:'';
+ const found=await query('SELECT id,name,email,password_hash FROM users WHERE email=$1',[email]);
+ if(!found.rowCount||!found.rows[0].password_hash||!found.rows[0].password_hash.startsWith('$2'))
+  return res.status(401).json({error:'Email or password is incorrect.'});
+ const user=found.rows[0];if(!await bcrypt.compare(password,user.password_hash))return res.status(401).json({error:'Email or password is incorrect.'});
+ res.json({token:issueToken(user),user:{id:user.id,name:user.name,email:user.email}});
+}));
+app.get('/api/auth/me',auth,asyncRoute(async(req,res)=>res.json({user:{id:req.user.sub,name:req.user.name,email:req.user.email}})));
+function publicBase(req){return(process.env.BASE_URL||`${req.protocol}://${req.get('host')}`).replace(/\/$/,'');}function cleanProposal(row){return{...row,total:totalOf(row.line_items||[])};}async function ownedProposal(id,userId){const r=await query('SELECT * FROM proposals WHERE id=$1 AND user_id=$2',[id,userId]);return r.rows[0];}
 app.get('/api/me',auth,asyncRoute(async(req,res)=>{const r=await query('SELECT id,name,email,mcp_token,created_at FROM users WHERE id=$1',[req.user.sub]);if(!r.rowCount)return res.status(401).json({error:'Account not found.'});const u=r.rows[0];res.json({id:u.id,name:u.name,email:u.email,mcp_url:`${publicBase(req)}/mcp/${u.mcp_token}`,created_at:u.created_at});}));
 app.get('/api/proposals',auth,asyncRoute(async(req,res)=>{const r=await query(`SELECT p.*,COALESCE((SELECT SUM((x->>'quantity')::numeric*(x->>'unit_price')::numeric) FROM jsonb_array_elements(p.line_items) x),0) total FROM proposals p WHERE user_id=$1 ORDER BY updated_at DESC`,[req.user.sub]);res.json(r.rows.map(x=>({...x,total:Number(x.total)})));}));
 app.post('/api/proposals',auth,asyncRoute(async(req,res)=>{const p=proposalSchema.safeParse(req.body);if(!p.success)return res.status(400).json({error:'Check the proposal fields and try again.',details:p.error.issues.map(x=>({field:x.path.join('.'),message:x.message}))});const d=p.data,slug=await uniqueSlug(d.title);const r=await query(`INSERT INTO proposals(user_id,slug,title,client_name,client_email,summary,sections,line_items,currency,valid_until,terms,source) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,'manual') RETURNING *`,[req.user.sub,slug,d.title,d.client_name,d.client_email||null,d.summary,JSON.stringify(d.sections),JSON.stringify(d.line_items),d.currency,d.valid_until||null,d.terms]);await query('INSERT INTO proposal_events(proposal_id,type,detail) VALUES($1,$2,$3)',[r.rows[0].id,'created',JSON.stringify({source:'manual'})]);res.status(201).json(cleanProposal(r.rows[0]));}));
@@ -59,4 +96,5 @@ app.get('/api/notifications',auth,asyncRoute(async(req,res)=>{
  res.json(r.rows);
 }));
 app.use(express.static(clientDist,{index:false,maxAge:'1h'}));app.get('*',(req,res,next)=>{if(req.path.startsWith('/api/')||req.path.startsWith('/mcp/'))return next();res.sendFile(path.join(clientDist,'index.html'));});app.use((err,_req,res,_next)=>{console.error(err);if(res.headersSent)return;res.status(500).json({error:'Something went wrong. Please try again.'});});
-await initDb();const workspace=await query('SELECT id FROM users WHERE email=$1',['demo@dealdesk.app']);if(!workspace.rowCount){await query('INSERT INTO users(name,email,password_hash,mcp_token) VALUES($1,$2,$3,$4)',['DealDesk Workspace','demo@dealdesk.app','disabled',crypto.randomBytes(32).toString('hex')]);}app.listen(port,()=>console.log(`DealDesk listening on port ${port}`));
+if(!process.env.JWT_SECRET||process.env.JWT_SECRET.length<32)throw new Error('JWT_SECRET must be configured with at least 32 characters.');
+await initDb();app.listen(port,()=>console.log(`DealDesk listening on port ${port}`));

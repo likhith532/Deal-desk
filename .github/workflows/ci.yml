@@ -3,7 +3,7 @@ name: DealDesk CI
 on:
   workflow_dispatch:
   push:
-    branches: [main, feat/dashboard-refresh, feat/operational-workspace]
+    branches: [main, feat/dashboard-refresh, feat/operational-workspace, security/restore-auth]
   pull_request:
     branches: [main]
 
