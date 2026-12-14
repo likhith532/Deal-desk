@@ -3,13 +3,29 @@ name: DealDesk CI
 on:
   workflow_dispatch:
   push:
-    branches: [main, feat/dashboard-refresh, feat/operational-workspace, security/restore-auth]
+    branches: [main, fix/reliable-sync-integration-tests, feat/dashboard-refresh, feat/operational-workspace, security/restore-auth]
   pull_request:
     branches: [main]
 
 jobs:
   build-and-check:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: dealdesk_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d dealdesk_test"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      TEST_DATABASE_URL: postgres://postgres:postgres@localhost:5432/dealdesk_test
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
@@ -23,7 +39,7 @@ jobs:
             server/package.json
       - name: Build client and install server dependencies
         run: npm run build
-      - name: Run dashboard utility tests
+      - name: Run dashboard utility and PostgreSQL workflow integration tests
         run: npm test
       - name: Check server JavaScript syntax
         run: |
@@ -32,6 +48,7 @@ jobs:
           node --check server/src/db.js
           node --check server/src/validation.js
           node --check server/src/auth-validation.js
+          node --check server/tests/workflow.integration.test.js
       - name: Verify no AI integrations or unsafe HTML rendering
         run: |
           if grep -RniE 'openai|anthropic|dangerouslySetInnerHTML' client/src server/src; then
