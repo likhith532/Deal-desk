@@ -28,13 +28,13 @@ function useProposals() {
   const [error, setError] = useState('');
   const [updatedAt, setUpdatedAt] = useState(null);
   const pollGate = useRef(createPollingGate());
-  const refresh = async (showLoading = false) => pollGate.current.run(async() => {
+  const refresh = async (showLoading = false) => pollGate.current.run(async(isActive) => {
     if (showLoading) setLoading(true);
     try {
       const rows = await get('/proposals');
-      setProposals(rows); setError(''); setUpdatedAt(new Date());
-    } catch (err) { setError(err.message); }
-    finally { setLoading(false); }
+      if(isActive()){setProposals(rows); setError(''); setUpdatedAt(new Date());}
+    } catch (err) { if(isActive())setError(err.message); }
+    finally { if(isActive())setLoading(false); }
   });
   useEffect(() => {
     pollGate.current.start();
@@ -162,13 +162,13 @@ function ActivitySection() {
   const [updatedAt,setUpdatedAt] = useState(null);
   const pollGate=useRef(createPollingGate());
   async function refresh(showLoading=false) {
-    return pollGate.current.run(async()=>{
+    return pollGate.current.run(async(isActive)=>{
       if(showLoading)setLoading(true);
       try {
         const [activityRows,notificationRows] = await Promise.all([get('/activity?limit=100'),get('/notifications')]);
-        setEvents(activityRows);setNotifications(notificationRows);setError('');setUpdatedAt(new Date());
-      } catch(err) { setError(err.message); }
-      finally { setLoading(false); }
+        if(isActive()){setEvents(activityRows);setNotifications(notificationRows);setError('');setUpdatedAt(new Date());}
+      } catch(err) { if(isActive())setError(err.message); }
+      finally { if(isActive())setLoading(false); }
     });
   }
   useEffect(()=>{pollGate.current.start();refresh(true);const timer=setInterval(()=>refresh(false),8000);return()=>{pollGate.current.stop();clearInterval(timer);};},[]);
