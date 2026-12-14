@@ -12,6 +12,12 @@ async function get(url) {
   if (!response.ok) throw new Error(data.error || 'Could not load this section.');
   return data;
 }
+async function put(url, body) {
+  const response = await fetch(API + url, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(data.error || 'Could not save this change.');
+  return data;
+}
 function useProposals() {
   const [proposals, setProposals] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -78,17 +84,93 @@ function ClientsSection() {
     <div className="workspace-footnote">{updatedAt?'Client records synced ' + updatedAt.toLocaleTimeString():''} · Based on saved proposals; no separate client records are invented.</div>
   </>;
 }
+function localDateTime(value) {
+  if (!value) return '';
+  const date = new Date(value);
+  return new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+}
+function FollowupCard({ proposal, onSaved }) {
+  const [when, setWhen] = useState(localDateTime(proposal.follow_up_at));
+  const [note, setNote] = useState(proposal.follow_up_note || '');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  useEffect(() => { setWhen(localDateTime(proposal.follow_up_at)); setNote(proposal.follow_up_note || ''); }, [proposal.follow_up_at, proposal.follow_up_note]);
+  async function save(clear = false) {
+    setBusy(true); setError('');
+    try {
+      await put('/proposals/' + proposal.id + '/follow-up', {
+        follow_up_at: clear || !when ? null : new Date(when).toISOString(),
+        follow_up_note: clear ? '' : note
+      });
+      await onSaved();
+    } catch (err) { setError(err.message); }
+    finally { setBusy(false); }
+  }
+  const due = proposal.follow_up_at && new Date(proposal.follow_up_at) <= new Date();
+  return <article className="followup-record followup-managed-card">
+    <div className="followup-record-icon">↗</div>
+    <div className="followup-record-main"><h3>{proposal.client_name}</h3><p>{proposal.title}</p><small>{proposal.view_count || 0} client views · Published {dateLabel(proposal.published_at)}</small>
+      <div className="followup-form">
+        <label>Follow-up date and time<input type="datetime-local" value={when} onChange={e=>setWhen(e.target.value)}/></label>
+        <label>Note<input maxLength="1000" value={note} onChange={e=>setNote(e.target.value)} placeholder="e.g. Check whether the client has questions"/></label>
+        <div className="followup-form-actions"><button className="btn btn-primary" disabled={busy || !when}>{busy?'Saving…':'Save follow-up'}</button><button type="button" className="btn btn-outline" disabled={busy || !proposal.follow_up_at} onClick={()=>save(true)}>Clear</button></div>
+        {error&&<small className="followup-error" role="alert">{error}</small>}
+      </div>
+    </div>
+    <div className="followup-record-value"><strong>{money(total(proposal),proposal.currency)}</strong><span className={due?'followup-due':'followup-date'}>{proposal.follow_up_at ? (due?'Due now · ':'Scheduled · ')+new Date(proposal.follow_up_at).toLocaleString() : 'No follow-up scheduled'}</span></div>
+    <Link className="btn btn-outline" to={'/proposals/'+proposal.id}>Open →</Link>
+  </article>;
+}
 function FollowUpsSection() {
   const { proposals, loading, error, updatedAt, refresh } = useProposals();
-  const pending = proposals.filter(p=>p.status==='published').sort((a,b)=>new Date(a.updated_at)-new Date(b.updated_at));
+  const published = proposals.filter(p=>p.status==='published').sort((a,b)=>{
+    if(!a.follow_up_at&&!b.follow_up_at)return new Date(a.updated_at)-new Date(b.updated_at);
+    if(!a.follow_up_at)return 1;if(!b.follow_up_at)return -1;
+    return new Date(a.follow_up_at)-new Date(b.follow_up_at);
+  });
+  const due = published.filter(p=>p.follow_up_at&&new Date(p.follow_up_at)<=new Date()).length;
+  const scheduled = published.filter(p=>p.follow_up_at).length;
   const responded = proposals.filter(p=>['accepted','declined'].includes(p.status)).sort((a,b)=>new Date(b.updated_at)-new Date(a.updated_at));
   return <>
-    <PageHeader eyebrow="CLIENT NEXT STEPS" title="Follow-ups" description="Track published proposals that are still waiting for a client decision." action={<button className="btn btn-outline" onClick={()=>refresh(true)} disabled={loading}>↻ Refresh</button>}/>
+    <PageHeader eyebrow="CLIENT NEXT STEPS" title="Follow-ups" description="Schedule and manage human-led follow-ups for proposals that are waiting on a client." action={<button className="btn btn-outline" onClick={()=>refresh(true)} disabled={loading}>↻ Refresh</button>}/>
     <Notice error={error}/>
-    <div className="workspace-metric-row"><div><strong>{pending.length}</strong><span>Awaiting response</span></div><div><strong>{pending.reduce((n,p)=>n+Number(p.view_count||0),0)}</strong><span>Client views</span></div><div><strong>{responded.length}</strong><span>Responses received</span></div></div>
-    <section className="workspace-panel"><div className="workspace-panel-heading"><div><span className="eyebrow">ACTION REQUIRED</span><h2>Waiting for a client</h2></div><span className="workspace-count">{pending.length}</span></div>{loading?<Loading/>:pending.length===0?<Empty title="No follow-ups are due" detail="When you publish a proposal, it will appear here until the client accepts or declines."/>:<div className="followup-records">{pending.map(p=><article className="followup-record" key={p.id}><div className="followup-record-icon">↗</div><div className="followup-record-main"><h3>{p.client_name}</h3><p>{p.title}</p><small>Published {dateLabel(p.published_at)} · {p.view_count||0} client views · Updated {dateLabel(p.updated_at)}</small></div><strong>{money(total(p),p.currency)}</strong><Link className="btn btn-outline" to={'/proposals/'+p.id}>Review →</Link></article>)}</div>}</section>
+    <div className="workspace-metric-row"><div><strong>{published.length}</strong><span>Awaiting response</span></div><div><strong>{scheduled}</strong><span>Scheduled follow-ups</span></div><div><strong>{due}</strong><span>Due follow-ups</span></div><div><strong>{responded.length}</strong><span>Responses received</span></div></div>
+    <section className="workspace-panel"><div className="workspace-panel-heading"><div><span className="eyebrow">FOLLOW-UP QUEUE</span><h2>Published proposals</h2></div><span className="workspace-count">{published.length}</span></div>
+      {loading?<Loading/>:published.length===0?<Empty title="No follow-ups are needed yet" detail="When you publish a proposal, it will appear here so you can schedule a reminder and keep the client conversation moving."/>:<div className="followup-records">{published.map(p=><FollowupCard key={p.id} proposal={p} onSaved={()=>refresh(false)}/>)}</div>}
+    </section>
     <section className="workspace-panel"><div className="workspace-panel-heading"><div><span className="eyebrow">RECENT DECISIONS</span><h2>Client responses</h2></div></div>{responded.length?<ProposalTable rows={responded}/>:<Empty title="No client responses yet" detail="Accepted and declined proposals will be listed here."/>}</section>
-    <div className="workspace-footnote">{updatedAt?'Last synced ' + updatedAt.toLocaleTimeString():''} · This list updates every 8 seconds.</div>
+    <div className="workspace-footnote">{updatedAt?'Last synced ' + updatedAt.toLocaleTimeString():''} · Follow-up dates are saved to the database and this queue refreshes every 8 seconds.</div>
+  </>;
+}
+function ActivitySection() {
+  const [events,setEvents] = useState([]);
+  const [notifications,setNotifications] = useState([]);
+  const [loading,setLoading] = useState(true);
+  const [error,setError] = useState('');
+  const [updatedAt,setUpdatedAt] = useState(null);
+  async function refresh(showLoading=false) {
+    if(showLoading)setLoading(true);
+    try {
+      const [activityRows,notificationRows] = await Promise.all([get('/activity?limit=100'),get('/notifications')]);
+      setEvents(activityRows);setNotifications(notificationRows);setError('');setUpdatedAt(new Date());
+    } catch(err) { setError(err.message); }
+    finally { setLoading(false); }
+  }
+  useEffect(()=>{refresh(true);const timer=setInterval(()=>refresh(false),8000);return()=>clearInterval(timer);},[]);
+  const labels = {created:'Proposal created',edited:'Proposal updated',published:'Published to client',unpublished:'Unpublished',viewed:'Client viewed proposal',accepted:'Client accepted',declined:'Client declined'};
+  return <>
+    <PageHeader eyebrow="WORKSPACE UPDATES" title="Activity & notifications" description="A live record of Claude drafts, human changes, client engagement and follow-up actions." action={<button className="btn btn-outline" onClick={()=>refresh(true)} disabled={loading}>↻ Refresh</button>}/>
+    <Notice error={error}/>
+    <div className="workspace-metric-row"><div><strong>{notifications.length}</strong><span>Actionable notifications</span></div><div><strong>{events.length}</strong><span>Recent activity events</span></div><div><strong>{notifications.filter(n=>n.type==='follow_up_due').length}</strong><span>Follow-ups due</span></div></div>
+    {loading?<Loading/>:<>
+      <section className="workspace-panel"><div className="workspace-panel-heading"><div><span className="eyebrow">NEEDS ATTENTION</span><h2>Actionable notifications</h2></div><span className="workspace-count">{notifications.length}</span></div>
+        {notifications.length===0?<Empty title="You're all caught up" detail="New Claude drafts, due follow-ups and recent client decisions will appear here."/>:<div className="notification-list">{notifications.map((n,i)=><Link className="notification-row" to={'/proposals/'+n.proposal_id} key={n.type+'-'+n.proposal_id+'-'+i}><span className={'notification-icon notification-'+n.type}>{n.type==='claude_draft'?'✳':n.type==='follow_up_due'?'◷':'✓'}</span><span><b>{n.title}</b><small>{n.client_name} · {n.message}</small></span><time>{dateLabel(n.happened_at)}</time><strong>Open →</strong></Link>)}</div>}
+      </section>
+      <section className="workspace-panel"><div className="workspace-panel-heading"><div><span className="eyebrow">THE PAPER TRAIL</span><h2>Recent activity</h2></div><span className="workspace-count">{events.length}</span></div>
+        {events.length===0?<Empty title="No activity yet" detail="Proposal creation, edits, publishing and client responses will be recorded here."/>:<div className="workspace-activity-list">{events.map(event=><article className="workspace-activity-row" key={event.id}><span className={'activity-dot dot-'+event.type}/><div><b>{labels[event.type]||event.type.replaceAll('_',' ')}</b><p><Link to={'/proposals/'+event.proposal_id}>{event.title}</Link> · {event.client_name}</p>{event.detail?.source&&<small>{event.detail.source==='claude'?'Created or updated through Claude MCP':'Recorded in DealDesk'}{event.detail?.change==='follow_up_scheduled'?' · Follow-up scheduled':event.detail?.change==='follow_up_cleared'?' · Follow-up cleared':''}</small>}</div><time>{new Date(event.created_at).toLocaleString()}</time></article>)}</div>}
+      </section>
+    </>}
+    <div className="workspace-footnote">{updatedAt?'Last synced '+updatedAt.toLocaleTimeString():''} · Updates refresh every 8 seconds from saved proposal and event records.</div>
   </>;
 }
 function InsightsSection() {
@@ -130,6 +212,7 @@ export default function WorkspaceSection({ type, session }) {
     {type==='proposals'&&<ProposalsSection/>}
     {type==='clients'&&<ClientsSection/>}
     {type==='follow-ups'&&<FollowUpsSection/>}
+    {type==='activity'&&<ActivitySection/>}
     {type==='insights'&&<InsightsSection/>}
     {type==='claude'&&<ClaudeSection/>}
   </div>;
