@@ -1,7 +1,8 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { BrowserRouter, Link, Navigate, Route, Routes, useNavigate, useParams } from 'react-router-dom';
-import './styles.css';\nimport { buildDuplicatePayload, filterAndSortProposals, proposalsToCsv } from './dashboard-utils.js';
+import './styles.css';
+import { buildDuplicatePayload, filterAndSortProposals, proposalsToCsv } from './dashboard-utils.js';
 
 const API='/api';
 const money=(amount,currency='USD')=>new Intl.NumberFormat(undefined,{style:'currency',currency,maximumFractionDigits:2}).format(Number(amount||0));
@@ -19,7 +20,8 @@ function AuthPage({mode,session}){const[form,setForm]=useState({name:'',email:''
 function AppShell({session,children}){return <div className="app-shell"><aside className="sidebar"><Logo/><div className="workspace-label">WORKSPACE</div><nav><Link to="/" className="nav-link active"><span>▦</span> Proposals</Link><a href="#connect" className="nav-link"><span>⌘</span> Connect Claude</a></nav><div className="sidebar-bottom"><div className="avatar">{session.user?.name?.slice(0,1).toUpperCase()||'D'}</div><div className="user-meta"><b>{session.user?.name}</b><small>{session.user?.email}</small></div></div></aside><main className="main-content">{children}</main></div>;}
 function Stat({label,value,icon}){return <div className="stat-card"><div className="stat-icon">{icon}</div><span>{label}</span><strong>{value}</strong></div>;}
 function Dashboard({session}) {
-  const nav=useNavigate();\n  const [me,setMe]=useState(null);
+  const nav=useNavigate();
+  const [me,setMe]=useState(null);
   const [proposals,setProposals]=useState([]);
   const [loading,setLoading]=useState(true);
   const [error,setError]=useState('');
