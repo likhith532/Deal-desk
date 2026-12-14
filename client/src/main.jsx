@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { BrowserRouter, Link, Navigate, Route, Routes, useNavigate, useParams } from 'react-router-dom';
 import './styles.css';
+import './dashboard-professional.css';
 import { buildDuplicatePayload, filterAndSortProposals, proposalsToCsv } from './dashboard-utils.js';
 
 const API='/api';
