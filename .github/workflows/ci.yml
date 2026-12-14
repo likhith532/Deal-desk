@@ -1,6 +1,7 @@
 name: DealDesk CI
 
 on:
+  workflow_dispatch:
   push:
     branches: [main, feat/dashboard-refresh]
   pull_request:
