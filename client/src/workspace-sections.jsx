@@ -113,7 +113,7 @@ function FollowupCard({ proposal, onSaved }) {
       <div className="followup-form">
         <label>Follow-up date and time<input type="datetime-local" value={when} onChange={e=>setWhen(e.target.value)}/></label>
         <label>Note<input maxLength="1000" value={note} onChange={e=>setNote(e.target.value)} placeholder="e.g. Check whether the client has questions"/></label>
-        <div className="followup-form-actions"><button className="btn btn-primary" disabled={busy || !when}>{busy?'Saving…':'Save follow-up'}</button><button type="button" className="btn btn-outline" disabled={busy || !proposal.follow_up_at} onClick={()=>save(true)}>Clear</button></div>
+        <div className="followup-form-actions"><button className="btn btn-primary" onClick={()=>save(false)} disabled={busy || !when}>{busy?'Saving…':'Save follow-up'}</button><button type="button" className="btn btn-outline" disabled={busy || !proposal.follow_up_at} onClick={()=>save(true)}>Clear</button></div>
         {error&&<small className="followup-error" role="alert">{error}</small>}
       </div>
     </div>
