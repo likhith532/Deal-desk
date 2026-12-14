@@ -38,13 +38,13 @@ function Dashboard({session}) {
   const [error,setError]=useState('');
   const [lastUpdated,setLastUpdated]=useState(null);
   const pollGate=useRef(createPollingGate());
-  const load=async(showLoading=false)=>pollGate.current.run(async()=>{
+  const load=async(showLoading=false)=>pollGate.current.run(async(isActive)=>{
     if(showLoading)setLoading(true);
     try{
       const rows=await request('/proposals');
-      setProposals(rows);setError('');setLastUpdated(new Date());
-    }catch(e){setError(e.message);}
-    finally{setLoading(false);}
+      if(isActive()){setProposals(rows);setError('');setLastUpdated(new Date());}
+    }catch(e){if(isActive())setError(e.message);}
+    finally{if(isActive())setLoading(false);}
   });
   useEffect(()=>{
     pollGate.current.start();
