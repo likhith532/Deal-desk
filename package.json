@@ -4,9 +4,10 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "npm --prefix client install && npm --prefix client run build && npm --prefix server install",
+    "build": "npm --prefix client install --include=dev && npm --prefix client run build && npm --prefix server install --omit=dev",
     "start": "npm --prefix server start",
-    "dev": "concurrently \"npm --prefix server dev\" \"npm --prefix client dev\""
+    "dev": "concurrently \"npm --prefix server dev\" \"npm --prefix client dev\"",
+    "test": "node --test client/tests/*.test.js"
   },
   "devDependencies": { "concurrently": "^9.1.2" }
 }
