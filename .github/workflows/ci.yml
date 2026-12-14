@@ -1,0 +1,38 @@
+name: DealDesk CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  build-and-check:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            client/package.json
+            server/package.json
+      - name: Build client and install server dependencies
+        run: npm run build
+      - name: Check server JavaScript syntax
+        run: |
+          node --check server/src/index.js
+          node --check server/src/mcp.js
+          node --check server/src/db.js
+          node --check server/src/validation.js
+          node --check server/src/auth-validation.js
+      - name: Verify no AI integrations or unsafe HTML rendering
+        run: |
+          if grep -RniE 'openai|anthropic|dangerouslySetInnerHTML' client/src server/src; then
+            echo "Unexpected AI integration or unsafe HTML rendering found."
+            exit 1
+          fi
+          echo "No AI SDK/provider references or unsafe HTML rendering found."
