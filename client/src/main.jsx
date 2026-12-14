@@ -19,7 +19,7 @@ function AuthPage({mode,session}){const[form,setForm]=useState({name:'',email:''
 function AppShell({session,children}){return <div className="app-shell"><aside className="sidebar"><Logo/><div className="workspace-label">WORKSPACE</div><nav><Link to="/" className="nav-link active"><span>▦</span> Proposals</Link><a href="#connect" className="nav-link"><span>⌘</span> Connect Claude</a></nav><div className="sidebar-bottom"><div className="avatar">{session.user?.name?.slice(0,1).toUpperCase()||'D'}</div><div className="user-meta"><b>{session.user?.name}</b><small>{session.user?.email}</small></div></div></aside><main className="main-content">{children}</main></div>;}
 function Stat({label,value,icon}){return <div className="stat-card"><div className="stat-icon">{icon}</div><span>{label}</span><strong>{value}</strong></div>;}
 function Dashboard({session}) {
-  const [me,setMe]=useState(null);
+  const nav=useNavigate();\n  const [me,setMe]=useState(null);
   const [proposals,setProposals]=useState([]);
   const [loading,setLoading]=useState(true);
   const [error,setError]=useState('');
@@ -46,11 +46,11 @@ function Dashboard({session}) {
     setDuplicateId(proposal.id);setError('');
     try{
       const created=await request('/proposals',{method:'POST',body:JSON.stringify(buildDuplicatePayload(proposal))});
-      window.location.assign('/proposals/'+created.id);
+      nav('/proposals/'+created.id);
     }catch(e){setError(e.message);setDuplicateId('');}
   }
   function exportCsv(){
-    const csv='\\uFEFF'+proposalsToCsv(visibleProposals);
+    const csv=proposalsToCsv(visibleProposals);
     const url=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8;'}));
     const link=document.createElement('a');
     link.href=url;link.download='dealdesk-proposals.csv';document.body.appendChild(link);link.click();link.remove();URL.revokeObjectURL(url);
