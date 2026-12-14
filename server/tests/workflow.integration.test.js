@@ -195,8 +195,16 @@ test('DealDesk MCP-to-dashboard workflow persists securely in isolated PostgreSQ
       assert.ok(activity.data.some(event => event.proposal_id === proposalId && event.type === type), `activity includes ${type}`);
     }
 
+    const declineDraft = await callTool(ownerToken, 7, 'create_proposal', { ...proposalInput, title: 'Integration Decline Workflow' });
+    const declinePublish = await api('/api/proposals/' + declineDraft.id + '/publish', { token: owner.token, method: 'POST' });
+    assert.equal(declinePublish.response.status, 200);
+    const declinePublic = await api('/api/public/' + declinePublish.data.slug + '/respond', { method: 'POST', body: JSON.stringify({ action: 'decline', name: 'Northstar Reviewer', comment: 'Not this quarter.' }) });
+    assert.equal(declinePublic.response.status, 200);
+    assert.equal(declinePublic.data.status, 'declined');
+
     const insightsRows = await api('/api/proposals', { token: owner.token });
     assert.equal(insightsRows.data.filter(item => item.status === 'accepted').length, 1, 'saved proposal state supports dashboard insights');
+    assert.equal(insightsRows.data.filter(item => item.status === 'declined').length, 1, 'declines are reflected in dashboard insights');
     assert.equal((await query('SELECT COUNT(*)::int AS count FROM proposal_events WHERE proposal_id=$1', [proposalId])).rows[0].count >= 6, true);
 
     // Force the activity insert to fail and prove the proposal insert rolls back too.
@@ -209,8 +217,9 @@ test('DealDesk MCP-to-dashboard workflow persists securely in isolated PostgreSQ
       END; $$ LANGUAGE plpgsql`);
     await query('CREATE TRIGGER dealdesk_test_reject_claude_event BEFORE INSERT ON proposal_events FOR EACH ROW EXECUTE FUNCTION dealdesk_test_reject_claude_event()');
     triggerInstalled = true;
-    const failedCreate = await callTool(ownerToken, 6, 'create_proposal', { ...proposalInput, title: 'Atomic rollback probe' });
-    assert.notEqual(failedCreate.status, 'draft');
+    const failedCreate = await mcp(ownerToken, { jsonrpc: '2.0', id: 6, method: 'tools/call', params: { name: 'create_proposal', arguments: { ...proposalInput, title: 'Atomic rollback probe' } } });
+    assert.equal(failedCreate.response.status, 200);
+    assert.equal(failedCreate.payload.result?.isError, true, 'MCP reports the failed transactional write');
     const rollbackCheck = await query("SELECT id FROM proposals WHERE user_id=$1 AND title='Atomic rollback probe'", [owner.user.id]);
     assert.equal(rollbackCheck.rowCount, 0, 'proposal row rolls back when its activity event fails');
   } finally {
