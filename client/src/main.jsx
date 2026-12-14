@@ -5,6 +5,7 @@ import WorkspaceSection from './workspace-sections.jsx';
 import './styles.css';
 import './dashboard-professional.css';
 import { buildDuplicatePayload, filterAndSortProposals, proposalsToCsv } from './dashboard-utils.js';
+import { createPollingGate } from './polling.js';
 
 const API='/api';
 const money=(amount,currency='USD')=>new Intl.NumberFormat(undefined,{style:'currency',currency,maximumFractionDigits:2}).format(Number(amount||0));
@@ -36,23 +37,20 @@ function Dashboard({session}) {
   const [loading,setLoading]=useState(true);
   const [error,setError]=useState('');
   const [lastUpdated,setLastUpdated]=useState(null);
-  const inFlight=useRef(false);
-  const active=useRef(true);
-  const load=async(showLoading=false)=>{
-    if(inFlight.current)return;
-    inFlight.current=true;
-    if(showLoading&&active.current)setLoading(true);
+  const pollGate=useRef(createPollingGate());
+  const load=async(showLoading=false)=>pollGate.current.run(async()=>{
+    if(showLoading)setLoading(true);
     try{
       const rows=await request('/proposals');
-      if(active.current){setProposals(rows);setError('');setLastUpdated(new Date());}
-    }catch(e){if(active.current)setError(e.message);}
-    finally{inFlight.current=false;if(active.current)setLoading(false);}
-  };
+      setProposals(rows);setError('');setLastUpdated(new Date());
+    }catch(e){setError(e.message);}
+    finally{setLoading(false);}
+  });
   useEffect(()=>{
-    active.current=true;
+    pollGate.current.start();
     load(true);
     const timer=setInterval(()=>load(false),8000);
-    return()=>{active.current=false;clearInterval(timer);};
+    return()=>{pollGate.current.stop();clearInterval(timer);};
   },[]);
   const counts=useMemo(()=>({
     all:proposals.length,
