@@ -1,0 +1,12 @@
+{
+  "name": "dealdesk",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "npm --prefix client install && npm --prefix client run build && npm --prefix server install",
+    "start": "npm --prefix server start",
+    "dev": "concurrently \"npm --prefix server dev\" \"npm --prefix client dev\""
+  },
+  "devDependencies": { "concurrently": "^9.1.2" }
+}
