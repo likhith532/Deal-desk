@@ -134,3 +134,13 @@
 .theme-dark .notification-row,.theme-dark .workspace-activity-row{border-color:#303a35}
 .theme-dark .notification-row b,.theme-dark .workspace-activity-row b,.theme-dark .followup-record-value>strong{color:#eef2ec}
 .theme-dark .notification-row:hover{background:#202824}
+
+
+.workspace-toolbar-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.workspace-sort{display:flex;align-items:center;gap:7px;color:#788497;font-size:10px;white-space:nowrap}
+.workspace-sort select{border:1px solid #e1e6ee;border-radius:8px;background:#fff;padding:9px 10px;color:#344158;font:inherit}
+.client-search{margin:0 0 12px;border:1px solid #e6eaf0;border-radius:10px;background:#fff}
+.client-search input{flex:1}
+.client-search>span{color:#8792a3;font-size:10px;white-space:nowrap}
+.theme-dark .workspace-sort select,.theme-dark .client-search{background:#1b2220;border-color:#303a35;color:#eef2ec}
+@media(max-width:680px){.workspace-toolbar-actions{width:100%}.workspace-toolbar-actions>*{flex:1}.client-search{align-items:stretch;flex-direction:column}.client-search>span{align-self:flex-end}}
