@@ -118,6 +118,9 @@ test('DealDesk MCP-to-dashboard workflow persists securely in isolated PostgreSQ
 
     const ownerList = await callTool(ownerToken, 3, 'list_proposals', {});
     assert.ok(ownerList.some(item => item.id === proposalId));
+    const fullMcpRecord = await callTool(ownerToken, 8, 'get_proposal', { id: proposalId });
+    assert.equal(fullMcpRecord.proposal.client_name, 'Northstar Studio');
+    assert.equal(fullMcpRecord.total, 110000);
     const otherList = await callTool(otherMcpToken, 4, 'list_proposals', {});
     assert.ok(!otherList.some(item => item.id === proposalId), 'MCP list is scoped to the token owner');
 
@@ -201,6 +204,12 @@ test('DealDesk MCP-to-dashboard workflow persists securely in isolated PostgreSQ
     const declinePublic = await api('/api/public/' + declinePublish.data.slug + '/respond', { method: 'POST', body: JSON.stringify({ action: 'decline', name: 'Northstar Reviewer', comment: 'Not this quarter.' }) });
     assert.equal(declinePublic.response.status, 200);
     assert.equal(declinePublic.data.status, 'declined');
+
+    const reLogin = await api('/api/auth/login', { method: 'POST', body: JSON.stringify({ email: owner.email, password: 'integration-password-123' }) });
+    assert.equal(reLogin.response.status, 200);
+    const afterFreshLogin = await api('/api/proposals/' + proposalId, { token: reLogin.data.token });
+    assert.equal(afterFreshLogin.response.status, 200);
+    assert.equal(afterFreshLogin.data.status, 'accepted', 'proposal status survives a new authenticated session');
 
     const insightsRows = await api('/api/proposals', { token: owner.token });
     assert.equal(insightsRows.data.filter(item => item.status === 'accepted').length, 1, 'saved proposal state supports dashboard insights');
