@@ -57,7 +57,7 @@ function makeServer(user) {
     }
     vals.push(id,user.id);
     const updated = await withTransaction(async client => {
-      const result = await client.query(`UPDATE proposals SET ${sets.join(',')},updated_at=NOW() WHERE id=${vals.length-1} AND user_id=${vals.length} AND status='draft' RETURNING *`, vals);
+      const result = await client.query(`UPDATE proposals SET ${sets.join(',')},updated_at=NOW() WHERE id=$${vals.length-1} AND user_id=$${vals.length} AND status='draft' RETURNING *`, vals);
       if (!result.rows.length) return null;
       await client.query('INSERT INTO proposal_events(proposal_id,type,detail) VALUES($1,$2,$3)',[id,'edited',JSON.stringify({source:'claude',fields:allowed})]);
       return result.rows[0];
