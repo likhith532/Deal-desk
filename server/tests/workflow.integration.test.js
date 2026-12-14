@@ -108,7 +108,7 @@ test('DealDesk MCP-to-dashboard workflow persists securely in isolated PostgreSQ
 
     const created = await callTool(ownerToken, 2, 'create_proposal', proposalInput);
     assert.equal(created.status, 'draft');
-    assert.equal(created.total, 110000);
+    assert.equal(created.proposal.total, 110000);
     const proposalId = created.id;
     const stored = await query('SELECT * FROM proposals WHERE id=$1 AND user_id=$2', [proposalId, owner.user.id]);
     assert.equal(stored.rowCount, 1);
