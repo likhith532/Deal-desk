@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import { isInitializeRequest } from '@modelcontextprotocol/sdk/types.js';
-import { query, uniqueSlug } from './db.js';
+import { query, uniqueSlug, withTransaction } from './db.js';
 import { proposalSchema, totalOf } from './validation.js';
 
 const text = value => ({ content: [{ type: 'text', text: typeof value === 'string' ? value : JSON.stringify(value, null, 2) }] });
@@ -22,13 +22,16 @@ function makeServer(user) {
   }, async input => {
     const data = proposalSchema.parse({ ...input, summary: input.summary ?? '', sections: input.sections ?? [], line_items: input.line_items ?? [], currency: input.currency ?? 'USD', terms: input.terms ?? '' });
     const slug = await uniqueSlug(data.title);
-    const { rows } = await query(
-      `INSERT INTO proposals(user_id,slug,title,client_name,client_email,summary,sections,line_items,currency,valid_until,terms,status,source)
-       VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,'draft','claude') RETURNING *`,
-      [user.id,slug,data.title,data.client_name,data.client_email || null,data.summary,JSON.stringify(data.sections),JSON.stringify(data.line_items),data.currency,data.valid_until || null,data.terms]
-    );
-    const proposal = rows[0];
-    await query('INSERT INTO proposal_events(proposal_id,type,detail) VALUES($1,$2,$3)', [proposal.id,'created',JSON.stringify({source:'claude'})]);
+    const proposal = await withTransaction(async client => {
+      const inserted = await client.query(
+        `INSERT INTO proposals(user_id,slug,title,client_name,client_email,summary,sections,line_items,currency,valid_until,terms,status,source)
+         VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,'draft','claude') RETURNING *`,
+        [user.id,slug,data.title,data.client_name,data.client_email || null,data.summary,JSON.stringify(data.sections),JSON.stringify(data.line_items),data.currency,data.valid_until || null,data.terms]
+      );
+      const created = inserted.rows[0];
+      await client.query('INSERT INTO proposal_events(proposal_id,type,detail) VALUES($1,$2,$3)', [created.id,'created',JSON.stringify({source:'claude'})]);
+      return created;
+    });
     const base = (process.env.BASE_URL || '').replace(/\/$/, '');
     return text({ success: true, message: 'Proposal saved as a draft. A person must review and publish it.', proposal: { ...proposal, total: totalOf(proposal.line_items || []) }, id: proposal.id, title: proposal.title, status: proposal.status, editor_url: `${base}/proposals/${proposal.id}` });
   });
@@ -53,10 +56,14 @@ function makeServer(user) {
       sets.push(`${cols[key]}=$${vals.length}${['sections','line_items'].includes(key) ? '::jsonb' : ''}`);
     }
     vals.push(id,user.id);
-    const {rows} = await query(`UPDATE proposals SET ${sets.join(',')},updated_at=NOW() WHERE id=${vals.length-1} AND user_id=${vals.length} AND status='draft' RETURNING *`, vals);
-    if (!rows.length) return text({success:false,error:'Draft not found, or it is no longer editable.'});
-    await query('INSERT INTO proposal_events(proposal_id,type,detail) VALUES($1,$2,$3)',[id,'edited',JSON.stringify({source:'claude',fields:allowed})]);
-    return text({success:true,message:'Proposal draft updated.',proposal:{...rows[0],total:totalOf(rows[0].line_items||[])},editor_url:`${(process.env.BASE_URL||'').replace(/\/$/,'')}/proposals/${rows[0].id}`});
+    const updated = await withTransaction(async client => {
+      const result = await client.query(`UPDATE proposals SET ${sets.join(',')},updated_at=NOW() WHERE id=$${vals.length-1} AND user_id=$${vals.length} AND status='draft' RETURNING *`, vals);
+      if (!result.rows.length) return null;
+      await client.query('INSERT INTO proposal_events(proposal_id,type,detail) VALUES($1,$2,$3)',[id,'edited',JSON.stringify({source:'claude',fields:allowed})]);
+      return result.rows[0];
+    });
+    if (!updated) return text({success:false,error:'Draft not found, or it is no longer editable.'});
+    return text({success:true,message:'Proposal draft updated.',proposal:{...updated,total:totalOf(updated.line_items||[])},editor_url:`${(process.env.BASE_URL||'').replace(/\/$/,'')}/proposals/${updated.id}`});
   });
 
   server.registerTool('list_proposals', {

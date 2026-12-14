@@ -1,17 +1,18 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { BrowserRouter, Link, NavLink, Navigate, Route, Routes, useNavigate, useParams } from 'react-router-dom';
 import WorkspaceSection from './workspace-sections.jsx';
 import './styles.css';
 import './dashboard-professional.css';
 import { buildDuplicatePayload, filterAndSortProposals, proposalsToCsv } from './dashboard-utils.js';
+import { createPollingGate } from './polling.js';
 
 const API='/api';
 const money=(amount,currency='USD')=>new Intl.NumberFormat(undefined,{style:'currency',currency,maximumFractionDigits:2}).format(Number(amount||0));
 const dateLabel=value=>value?new Date(value).toLocaleDateString(undefined,{year:'numeric',month:'short',day:'numeric'}):'—';
 const totalOf=items=>(items||[]).reduce((sum,item)=>sum+Number(item.quantity||0)*Number(item.unit_price||0),0);
 const initialProposal={title:'',client_name:'',client_email:'',summary:'',sections:[],line_items:[{description:'',quantity:1,unit_price:0}],currency:'USD',valid_until:'',terms:''};
-async function request(url,options={}){const token=localStorage.getItem('dealdesk_token');const headers={...(options.body?{'Content-Type':'application/json'}:{}),...(token?{Authorization:'Bearer '+token}:{}),...options.headers};const res=await fetch(`${API}${url}`,{...options,headers});if(res.status===204)return null;const data=await res.json().catch(()=>({error:'The server returned an invalid response.'}));if(!res.ok){const error=new Error(data.error||'Request failed.');error.status=res.status;error.details=data.details;throw error;}return data;}
+async function request(url,options={}){const token=localStorage.getItem('dealdesk_token');const headers={'Cache-Control':'no-cache','Pragma':'no-cache',...(options.body?{'Content-Type':'application/json'}:{}),...(token?{Authorization:'Bearer '+token}:{}),...options.headers};const res=await fetch(`${API}${url}`,{...options,cache:'no-store',headers});if(res.status===204)return null;const data=await res.json().catch(()=>({error:'The server returned an invalid response.'}));if(!res.ok){const error=new Error(data.error||'Request failed.');error.status=res.status;error.details=data.details;throw error;}return data;}
 function ErrorMessage({children}){return children?<div className="alert" role="alert">{children}</div>:null;}
 function Spinner(){return <div className="loading"><span className="spinner"/> Loading DealDesk…</div>;}
 function Logo({light=false}){return <Link to="/" className={`brand ${light?'brand-light':''}`}><span className="brand-mark">d</span><span>dealdesk</span></Link>;}
@@ -36,20 +37,20 @@ function Dashboard({session}) {
   const [loading,setLoading]=useState(true);
   const [error,setError]=useState('');
   const [lastUpdated,setLastUpdated]=useState(null);
-  const load=async(showLoading=false)=>{
+  const pollGate=useRef(createPollingGate());
+  const load=async(showLoading=false)=>pollGate.current.run(async(isActive)=>{
     if(showLoading)setLoading(true);
     try{
       const rows=await request('/proposals');
-      setProposals(rows);
-      setError('');
-      setLastUpdated(new Date());
-    }catch(e){setError(e.message);}
-    finally{setLoading(false);}
-  };
+      if(isActive()){setProposals(rows);setError('');setLastUpdated(new Date());}
+    }catch(e){if(isActive())setError(e.message);}
+    finally{if(isActive())setLoading(false);}
+  });
   useEffect(()=>{
+    pollGate.current.start();
     load(true);
     const timer=setInterval(()=>load(false),8000);
-    return()=>clearInterval(timer);
+    return()=>{pollGate.current.stop();clearInterval(timer);};
   },[]);
   const counts=useMemo(()=>({
     all:proposals.length,
