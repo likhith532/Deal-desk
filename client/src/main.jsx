@@ -22,105 +22,69 @@ function AuthPage({mode,session}){const[form,setForm]=useState({name:'',email:''
 function AppShell({session,children}){const[dark,setDark]=useState(false);return <div className={`app-shell ${dark?'theme-dark':''}`}><aside className="sidebar"><Logo/><div className="workspace-label">WORKSPACE</div><nav><NavLink to="/" end className={({isActive})=>isActive ? "nav-link active" : "nav-link"}><span>⌂</span> Overview</NavLink><NavLink to="/proposals" className={({isActive})=>isActive ? "nav-link active" : "nav-link"}><span>▤</span> Proposals</NavLink><NavLink to="/clients" className={({isActive})=>isActive ? "nav-link active" : "nav-link"}><span>♧</span> Clients</NavLink><NavLink to="/follow-ups" className={({isActive})=>isActive ? "nav-link active" : "nav-link"}><span>◷</span> Follow-ups</NavLink><NavLink to="/insights" className={({isActive})=>isActive ? "nav-link active" : "nav-link"}><span>▥</span> Insights</NavLink><NavLink to="/claude" className={({isActive})=>isActive ? "nav-link active" : "nav-link"}><span>✳</span> Claude MCP</NavLink></nav><div className="sidebar-quick"><span>QUICK ACTIONS</span><Link to="/proposals/new" className="btn btn-primary">＋ New proposal</Link><NavLink to="/claude" className="btn btn-sidebar">✳ Connect Claude</NavLink></div><div className="sidebar-bottom"><div className="avatar">{session.user?.name?.slice(0,1).toUpperCase()||'D'}</div><div className="user-meta"><b>{session.user?.name}</b><small>{session.user?.email}</small></div></div></aside><main className="main-content"><div className="topbar"><div className="breadcrumbs">Dashboard <span>/</span> DealDesk</div><div className="topbar-actions"><span className="topbar-status"><i/> Workspace active</span><button className="theme-toggle" onClick={()=>setDark(v=>!v)}>{dark?'☀ Light mode':'◐ Dark mode'}</button></div></div>{children}</main></div>;}
 function Stat({label,value,icon}){return <div className="stat-card"><div className="stat-icon">{icon}</div><span>{label}</span><strong>{value}</strong></div>;}
 function Dashboard({session}) {
-  const nav=useNavigate();
-  const [me,setMe]=useState(null);
   const [proposals,setProposals]=useState([]);
   const [loading,setLoading]=useState(true);
   const [error,setError]=useState('');
-  const [copied,setCopied]=useState(false);
-  const [search,setSearch]=useState('');
-  const [statusFilter,setStatusFilter]=useState('all');
-  const [sort,setSort]=useState('updated');
-  const [duplicateId,setDuplicateId]=useState('');
   const [lastUpdated,setLastUpdated]=useState(null);
   const load=async(showLoading=false)=>{
-    try {
-      if(showLoading)setLoading(true);
-      const [m,p]=await Promise.all([request('/me'),request('/proposals')]);
-      setMe(m);setProposals(p);setError('');setLastUpdated(new Date());
-    } catch(e){setError(e.message);}
+    if(showLoading)setLoading(true);
+    try{
+      const rows=await request('/proposals');
+      setProposals(rows);
+      setError('');
+      setLastUpdated(new Date());
+    }catch(e){setError(e.message);}
     finally{setLoading(false);}
   };
-  useEffect(()=>{load(true);const timer=setInterval(()=>load(false),8000);return()=>clearInterval(timer);},[]);
-  async function copy(){
-    try{await navigator.clipboard.writeText(me.mcp_url);setCopied(true);setTimeout(()=>setCopied(false),1800);}
-    catch{setCopied(false);setError('Could not copy the MCP URL. Please copy it manually.');}
-  }
-  async function duplicate(proposal){
-    setDuplicateId(proposal.id);setError('');
-    try{
-      const created=await request('/proposals',{method:'POST',body:JSON.stringify(buildDuplicatePayload(proposal))});
-      nav('/proposals/'+created.id);
-    }catch(e){setError(e.message);setDuplicateId('');}
-  }
-  function exportCsv(){
-    const csv=proposalsToCsv(visibleProposals);
-    const url=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8;'}));
-    const link=document.createElement('a');
-    link.href=url;link.download='dealdesk-proposals.csv';document.body.appendChild(link);link.click();link.remove();URL.revokeObjectURL(url);
-  }
+  useEffect(()=>{
+    load(true);
+    const timer=setInterval(()=>load(false),8000);
+    return()=>clearInterval(timer);
+  },[]);
   const counts=useMemo(()=>({
     all:proposals.length,
     draft:proposals.filter(p=>p.status==='draft').length,
     published:proposals.filter(p=>p.status==='published').length,
-    accepted:proposals.filter(p=>p.status==='accepted').length
+    accepted:proposals.filter(p=>p.status==='accepted').length,
+    declined:proposals.filter(p=>p.status==='declined').length
   }),[proposals]);
-  const visibleProposals=useMemo(()=>filterAndSortProposals(proposals,{query:search,status:statusFilter,sort}),[proposals,search,statusFilter,sort]);
-  const filters=[['all','All',counts.all],['draft','Drafts',counts.draft],['published','Live',counts.published],['accepted','Accepted',counts.accepted],['declined','Declined',proposals.filter(p=>p.status==='declined').length]];
+  const recent=[...proposals].sort((a,b)=>new Date(b.updated_at||b.created_at||0)-new Date(a.updated_at||a.created_at||0)).slice(0,5);
+  const pending=proposals.filter(p=>p.status==='published').sort((a,b)=>new Date(a.updated_at||0)-new Date(b.updated_at||0)).slice(0,4);
+  const pipeline=[['Drafts',counts.draft,'#d4a34f'],['Live with clients',counts.published,'#557fe0'],['Accepted',counts.accepted,'#249574'],['Declined',counts.declined,'#d97870']];
   return <AppShell session={session}>
-    <header className="page-header dashboard-header" id="overview">
-      <div><span className="eyebrow">YOUR WORKSPACE</span><h1>Good afternoon, {session.user?.name?.split(' ')[0]||'there'}.</h1><p>Everything you need to move client work forward.</p></div>
+    <header className="page-header dashboard-header">
+      <div><span className="eyebrow">WORKSPACE OVERVIEW</span><h1>Good afternoon, {session.user?.name?.split(' ')[0]||'there'}.</h1><p>A clear snapshot of your proposal activity and what needs attention.</p></div>
       <Link className="btn btn-primary" to="/proposals/new">＋ New proposal</Link>
     </header>
     <ErrorMessage>{error}</ErrorMessage>
-    <section className="stats-grid dashboard-stats">
-      <Stat label="Total proposals" value={counts.all} icon="▤"/>
-      <Stat label="Drafts to review" value={counts.draft} icon="✎"/>
-      <Stat label="Live with clients" value={counts.published} icon="↗"/>
-      <Stat label="Accepted" value={counts.accepted} icon="✓"/>
+    <section className="stats-grid dashboard-stats" aria-label="Proposal summary">
+      <Stat label="Total proposals" value={loading?'—':counts.all} icon="▤"/>
+      <Stat label="Drafts to review" value={loading?'—':counts.draft} icon="✎"/>
+      <Stat label="Awaiting client" value={loading?'—':counts.published} icon="↗"/>
+      <Stat label="Accepted" value={loading?'—':counts.accepted} icon="✓"/>
     </section>
-    <section className="insights-grid" id="insights">
+    <section className="insights-grid overview-grid">
       <div className="insight-panel">
-        <div className="insight-heading"><div><span className="eyebrow">AT A GLANCE</span><h2>Proposal pipeline</h2></div><span className="insight-caption">{counts.all} total</span></div>
-        <div className="pipeline-list">
-          {[['Drafts',counts.draft,'#d7ff00'],['Live with clients',counts.published,'#aeb5b9'],['Accepted',counts.accepted,'#1c1f20'],['Declined',proposals.filter(p=>p.status==='declined').length,'#ff806b']].map(([label,value,color])=><div className="pipeline-row" key={label}><div className="pipeline-label"><span>{label}</span><b>{value}</b></div><div className="pipeline-track"><span style={{width:(counts.all?Math.max(2,value/counts.all*100):0)+'%',background:color}}/></div></div>)}
-        </div>
-        <p className="insight-footnote">Live counts are calculated from your saved proposals.</p>
+        <div className="insight-heading"><div><span className="eyebrow">AT A GLANCE</span><h2>Proposal pipeline</h2></div><Link className="section-link" to="/insights">View insights →</Link></div>
+        {loading?<Spinner/>:<div className="pipeline-list">{pipeline.map(([label,value,color])=><div className="pipeline-row" key={label}><div className="pipeline-label"><span>{label}</span><b>{value}</b></div><div className="pipeline-track"><span style={{width:(counts.all?Math.max(value?2:0,value/counts.all*100):0)+'%',background:color}}/></div></div>)}</div>}
+        <p className="insight-footnote">Status totals are calculated from your saved proposals.</p>
       </div>
-      <div className="insight-panel followup-panel" id="reminders">
-        <div className="insight-heading"><div><span className="eyebrow">NEXT ACTIONS</span><h2>Follow-up queue</h2></div><span className="queue-count">{counts.published}</span></div>
-        {proposals.filter(p=>p.status==='published').length?<div className="followup-list">{proposals.filter(p=>p.status==='published').slice(0,4).map(p=><Link to={'/proposals/'+p.id} className="followup-item" key={p.id}><span className="followup-dot"/><span><b>{p.client_name}</b><small>{p.title}</small></span><strong>{money(p.total,p.currency)}</strong><span className="followup-arrow">→</span></Link>)}</div>:<div className="followup-empty"><span>✓</span><b>You're all caught up</b><small>Published proposals waiting for a client response will appear here.</small></div>}
-      </div>
-    </section>
-    <section className="client-overview" id="clients">
-      <div className="insight-heading"><div><span className="eyebrow">RELATIONSHIPS</span><h2>Recent clients</h2></div><span className="insight-caption">From your proposal history</span></div>
-      <div className="client-tiles">{[...new Map(proposals.map(p=>[p.client_name,{name:p.client_name,email:p.client_email,count:proposals.filter(x=>x.client_name===p.client_name).length}])).values()].slice(0,4).map(client=><button className="client-tile" key={client.name} onClick={()=>{setSearch(client.name);document.getElementById('proposals')?.scrollIntoView({behavior:'smooth'});}}><span className="client-avatar">{client.name?.slice(0,1).toUpperCase()||'C'}</span><span><b>{client.name}</b><small>{client.email||'No email saved'}</small></span><strong>{client.count} <small>proposals</small></strong></button>)}{!proposals.length&&<p className="insight-footnote">Clients will appear here when you create proposals.</p>}</div>
-    </section>
-    <section className="connect-card dashboard-connect" id="connect">
-      <div className="connect-icon">✳</div>
-      <div className="connect-copy">
-        <div className="connect-title-row"><div><span className="eyebrow">YOUR AI, YOUR WORKFLOW</span><h2>Connect Claude to DealDesk</h2></div><span className="connection-pill"><i/> Ready to connect</span></div>
-        <p>Claude writes the proposal. DealDesk saves it here, ready for your review.</p>
-        <div className="connect-steps"><div><span>01</span><p>Copy your private MCP URL below.</p></div><div><span>02</span><p>Add it as a custom connector in Claude.</p></div><div><span>03</span><p>Ask Claude to create a proposal draft.</p></div></div>
-        <div className="mcp-url"><code>{me?.mcp_url||'Loading your MCP URL…'}</code><button onClick={copy} disabled={!me}>{copied?'Copied ✓':'Copy URL'}</button></div>
-        <small className="security-note">This URL contains your workspace access token. Anyone who has it can use the DealDesk MCP tools. Keep it private.</small>
+      <div className="insight-panel followup-panel">
+        <div className="insight-heading"><div><span className="eyebrow">NEXT ACTIONS</span><h2>Follow-up queue</h2></div><Link className="queue-count" to="/follow-ups">{counts.published}</Link></div>
+        {loading?<Spinner/>:pending.length?<div className="followup-list">{pending.map(p=><Link to={'/proposals/'+p.id} className="followup-item" key={p.id}><span className="followup-dot"/><span><b>{p.client_name}</b><small>{p.title}</small></span><strong>{money(p.total,p.currency)}</strong><span className="followup-arrow">→</span></Link>)}</div>:<div className="followup-empty"><span>✓</span><b>You're all caught up</b><small>Published proposals waiting for a client response will appear here.</small></div>}
+        <Link className="text-link" to="/follow-ups">Open follow-ups →</Link>
       </div>
     </section>
-    <section className="list-section dashboard-list" id="proposals">
-      <div className="section-heading"><div><span className="eyebrow">THE PAPER TRAIL</span><h2>Your proposals <span className="count">{visibleProposals.length} of {proposals.length}</span></h2></div><span className="live-refresh"><i/> Auto-refreshes every 8 seconds</span></div>
-      <div className="proposal-toolbar">
-        <label className="proposal-search"><span>⌕</span><input aria-label="Search proposals" value={search} onChange={e=>setSearch(e.target.value)} placeholder="Search by proposal, client or email…"/>{search&&<button aria-label="Clear search" onClick={()=>setSearch('')}>×</button>}</label>
-        <div className="toolbar-actions"><label className="sort-select"><span>Sort by</span><select aria-label="Sort proposals" value={sort} onChange={e=>setSort(e.target.value)}><option value="updated">Recently updated</option><option value="total">Highest value</option><option value="views">Most viewed</option><option value="title">Proposal name</option></select></label><button className="btn btn-outline export-button" onClick={exportCsv} disabled={!visibleProposals.length}>↓ Export CSV</button><button className="btn btn-ghost refresh-button" onClick={()=>load(true)} disabled={loading} aria-label="Refresh proposals">↻</button></div>
-      </div>
-      <div className="status-filters" role="group" aria-label="Filter proposals by status">{filters.map(([key,label,count])=><button key={key} className={statusFilter===key?'filter-chip selected':'filter-chip'} onClick={()=>setStatusFilter(key)} aria-pressed={statusFilter===key}>{label}<span>{count}</span></button>)}</div>
-      <div className="proposal-table-wrap"><table className="proposal-table"><thead><tr><th>PROPOSAL</th><th>CLIENT</th><th>STATUS</th><th>VALUE</th><th>VIEWS</th><th>ACTIONS</th></tr></thead><tbody>
-        {loading?<tr><td colSpan="6"><Spinner/></td></tr>:visibleProposals.length===0?<tr><td colSpan="6"><div className="empty-state"><div className="empty-illustration">⌕</div><h3>{proposals.length?'No proposals match these filters.':'Your next good idea starts here.'}</h3><p>{proposals.length?'Try another search or status filter.':'Create a proposal manually, or ask Claude to send one to DealDesk.'}</p>{proposals.length?<button className="btn btn-outline" onClick={()=>{setSearch('');setStatusFilter('all');}}>Clear filters</button>:<Link to="/proposals/new" className="btn btn-primary">Create your first proposal</Link>}</div></td></tr>:visibleProposals.map(p=><tr key={p.id}>
-          <td><Link to={'/proposals/'+p.id} className="proposal-name">{p.title}</Link><div className="table-sub">Updated {dateLabel(p.updated_at)} {p.source==='claude'&&<span className="source-tag">✳ From Claude</span>}</div></td>
-          <td>{p.client_name}<div className="table-sub">{p.client_email||'No email added'}</div></td><td><Status status={p.status}/></td><td className="money-cell">{money(p.total,p.currency)}</td><td><span className="views-count">{p.view_count||0}</span></td>
-          <td><div className="row-actions"><button className="row-duplicate" onClick={()=>duplicate(p)} disabled={duplicateId===p.id} aria-label={'Duplicate '+p.title} title="Duplicate proposal">{duplicateId===p.id?'…':'⧉'}</button><Link className="row-arrow" to={'/proposals/'+p.id} aria-label={'Open '+p.title}>↗</Link></div></td>
-        </tr>)}
-      </tbody></table></div>
-      <div className="table-footer"><span>{lastUpdated?'Last synced '+lastUpdated.toLocaleTimeString([], {hour:'2-digit',minute:'2-digit',second:'2-digit'}):'Waiting for first sync'}</span><span>{visibleProposals.length} proposal{visibleProposals.length===1?'':'s'} shown</span></div>
+    <section className="list-section overview-recent">
+      <div className="section-heading"><div><span className="eyebrow">RECENT ACTIVITY</span><h2>Recently updated proposals</h2></div><Link className="section-link" to="/proposals">View all proposals →</Link></div>
+      {loading?<Spinner/>:recent.length===0?<div className="empty-state"><h3>No proposals yet</h3><p>Create a proposal manually or connect Claude to create your first draft.</p><Link to="/proposals/new" className="btn btn-primary">＋ Create proposal</Link></div>:<div className="overview-recent-list">{recent.map(p=><Link to={'/proposals/'+p.id} className="overview-recent-row" key={p.id}><span className="overview-recent-icon">▤</span><span className="overview-recent-main"><b>{p.title}</b><small>{p.client_name} · Updated {dateLabel(p.updated_at)}</small></span><Status status={p.status}/><strong>{money(p.total,p.currency)}</strong><span className="followup-arrow">→</span></Link>)}</div>}
+      <div className="table-footer"><span>{lastUpdated?'Last synced '+lastUpdated.toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'}):'Waiting for first sync'}</span><span>Refreshes every 8 seconds</span></div>
+    </section>
+    <section className="overview-shortcuts">
+      <Link to="/proposals"><span>▤</span><b>Proposals</b><small>Browse and manage every proposal</small><strong>Open section →</strong></Link>
+      <Link to="/clients"><span>♧</span><b>Clients</b><small>Review client relationships and history</small><strong>Open section →</strong></Link>
+      <Link to="/insights"><span>▥</span><b>Insights</b><small>Explore performance and outcomes</small><strong>Open section →</strong></Link>
+      <Link to="/claude"><span>✳</span><b>Claude MCP</b><small>Manage your private connector</small><strong>Open section →</strong></Link>
     </section>
   </AppShell>;
 }
