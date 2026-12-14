@@ -11,7 +11,8 @@ import jwt from 'jsonwebtoken';
 import {initDb,query,uniqueSlug,withTransaction} from './db.js';
 import {proposalSchema,responseSchema,totalOf} from './validation.js';
 import {handleMcp} from './mcp.js';
-export const app=express();const port=Number(process.env.PORT||3000);const clientDist=path.resolve(appDir,'../../client/dist');app.disable('x-powered-by');app.use(cors({origin:process.env.NODE_ENV==='production'?false:true}));app.use(express.json({limit:'256kb',strict:true}));\napp.use(['/api','/mcp'],(_req,res,next)=>{res.set({'Cache-Control':'no-store, no-cache, must-revalidate, private','Pragma':'no-cache','Expires':'0'});next();});\napp.use('/mcp/:token',handleMcp);app.get('/healthz',async(_req,res)=>{try{await query('SELECT 1');res.json({status:'ok'});}catch{res.status(503).json({status:'unavailable'});}});
+export const app=express();const port=Number(process.env.PORT||3000);const clientDist=path.resolve(appDir,'../../client/dist');app.disable('x-powered-by');app.use(cors({origin:process.env.NODE_ENV==='production'?false:true}));app.use(express.json({limit:'256kb',strict:true}));
+app.use(['/api','/mcp'],(_req,res,next)=>{res.set({'Cache-Control':'no-store, no-cache, must-revalidate, private','Pragma':'no-cache','Expires':'0'});next();});\napp.use('/mcp/:token',handleMcp);app.get('/healthz',async(_req,res)=>{try{await query('SELECT 1');res.json({status:'ok'});}catch{res.status(503).json({status:'unavailable'});}});
 function asyncRoute(fn){return(req,res,next)=>Promise.resolve(fn(req,res,next)).catch(next);}
 function auth(req,res,next){
  const header=req.get('authorization')||'';
