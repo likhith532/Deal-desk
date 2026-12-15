@@ -173,6 +173,39 @@ function makeServer(user) {
     return text(result?{success:true,follow_up:result}:{success:false,error:'Published proposal not found.'});
   });
 
+
+  server.registerTool('list_payments', {
+    title:'List recorded payments',
+    description:'List manually recorded payments for proposals in this workspace. This tool does not collect or transfer money.',
+    inputSchema:{proposal_id:z.string().uuid().optional()}
+  },async({proposal_id})=>{
+    const result=await query('SELECT pay.id,pay.proposal_id,pay.milestone_id,pay.amount,pay.currency,pay.payment_date,pay.payment_method,pay.reference,pay.status,pay.note,p.title AS proposal_title,p.client_name FROM payments pay JOIN proposals p ON p.id=pay.proposal_id WHERE pay.user_id=$1 AND ($2::uuid IS NULL OR pay.proposal_id=$2) ORDER BY pay.payment_date DESC,pay.created_at DESC',[user.id,proposal_id||null]);
+    return text(result.rows);
+  });
+  server.registerTool('record_payment', {
+    title:'Record a payment',
+    description:'Record a payment that was received outside DealDesk. This is bookkeeping only and does not charge a client or invoke a payment gateway.',
+    inputSchema:{
+      proposal_id:z.string().uuid(),milestone_id:z.string().uuid().optional(),amount:z.number().min(0),
+      currency:z.enum(['USD','EUR','GBP','INR']).optional(),payment_date:dateString.optional(),
+      payment_method:z.string().max(80).optional(),reference:z.string().max(200).optional(),note:z.string().max(2000).optional()
+    }
+  },async input=>{
+    const owned=await query('SELECT id,currency FROM proposals WHERE id=$1 AND user_id=$2',[input.proposal_id,user.id]);
+    if(!owned.rowCount)return text({success:false,error:'Proposal not found.'});
+    if(input.milestone_id){const m=await query('SELECT id FROM payment_milestones WHERE id=$1 AND proposal_id=$2 AND user_id=$3',[input.milestone_id,input.proposal_id,user.id]);if(!m.rowCount)return text({success:false,error:'Payment milestone not found for this proposal.'});}
+    const result=await query('INSERT INTO payments(user_id,proposal_id,milestone_id,amount,currency,payment_date,payment_method,reference,note) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING *',[user.id,input.proposal_id,input.milestone_id||null,input.amount,input.currency||owned.rows[0].currency,input.payment_date||new Date().toISOString().slice(0,10),input.payment_method||'',input.reference||'',input.note||'']);
+    return text({success:true,payment:result.rows[0]});
+  });
+  server.registerTool('update_payment_status', {
+    title:'Update recorded payment status',
+    description:'Mark a previously recorded payment as recorded or refunded. This only updates bookkeeping status.',
+    inputSchema:{id:z.string().uuid(),status:z.enum(['recorded','refunded']),note:z.string().max(2000).optional()}
+  },async({id,status,note})=>{
+    const result=await query('UPDATE payments SET status=$1,note=$2,updated_at=NOW() WHERE id=$3 AND user_id=$4 RETURNING *',[status,note||'',id,user.id]);
+    return text(result.rowCount?{success:true,payment:result.rows[0]}:{success:false,error:'Payment record not found.'});
+  });
+
   return server;
 }
 
