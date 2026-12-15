@@ -185,8 +185,9 @@ export function registerRoadmapRoutes(app, { auth, asyncRoute, query, withTransa
 
   // Optional approval gate: it only applies after the owner explicitly requests approval.
   app.post('/api/proposals/:id/approvals', auth, asyncRoute(async(req,res)=>{
-    const proposal=await query('SELECT id,title FROM proposals WHERE id=$1 AND user_id=$2',[req.params.id,req.user.sub]);
+    const proposal=await query('SELECT id,title,status FROM proposals WHERE id=$1 AND user_id=$2',[req.params.id,req.user.sub]);
     if(!proposal.rowCount)return res.status(404).json({error:'Proposal not found.'});
+    if(proposal.rows[0].status!=='draft')return res.status(409).json({error:'Manager approval can only be requested for a draft proposal.'});
     const name=asText(req.body?.approver_name), email=asText(req.body?.approver_email).toLowerCase();
     const required=req.body?.required!==false;
     if(name.length<2||name.length>160||!/^\S+@\S+\.\S+$/.test(email)||email.length>254)
