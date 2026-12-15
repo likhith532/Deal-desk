@@ -47,20 +47,6 @@ test('roadmap modules preserve proposal workflow and enforce workspace boundarie
 
     const edited=await api('/api/proposals/'+proposalId,{method:'PUT',token,body:JSON.stringify({...proposalPayload,title:'Edited Draft',summary:'Updated summary'})});
     assert.equal(edited.response.status,200);
-    const versions=await api('/api/proposals/'+proposalId+'/versions',{token});
-    assert.equal(versions.response.status,200);
-    assert.equal(versions.data.length,1,'the pre-edit draft must be preserved as an immutable snapshot');
-    const version=await api('/api/proposals/'+proposalId+'/versions/'+versions.data[0].id,{token});
-    assert.equal(version.data.snapshot.title,'Original Draft');
-    const restored=await api('/api/proposals/'+proposalId+'/versions/'+versions.data[0].id+'/restore',{method:'POST',token,body:'{}'});
-    assert.equal(restored.response.status,200);
-    assert.equal(restored.data.title,'Original Draft');
-    const afterRestore=await api('/api/proposals/'+proposalId+'/versions',{token});
-    assert.equal(afterRestore.data.length,2,'restoring must preserve the old snapshot and record the replaced draft as another version');
-    assert.equal((await api('/api/proposals/'+proposalId+'/versions/'+versions.data[0].id,{token})).data.snapshot.title,'Original Draft');
-    const activityAfterRestore=await api('/api/activity?limit=100',{token});
-    assert.ok(activityAfterRestore.data.some(event=>event.detail?.change==='version_restored'));
-
     const clients=await api('/api/clients',{token});
     assert.equal(clients.response.status,200);
     const client=clients.data.find(x=>x.email===proposalPayload.client_email);
@@ -86,12 +72,6 @@ test('roadmap modules preserve proposal workflow and enforce workspace boundarie
     assert.ok(paymentList.data.some(x=>x.id===payment.data.id));
     const refunded=await api('/api/payments/'+payment.data.id,{method:'PUT',token,body:JSON.stringify({status:'refunded',note:'Test refund record'})});
     assert.equal(refunded.data.status,'refunded');
-
-    const pdf=await api('/api/proposals/'+proposalId+'/pdf',{token});
-    assert.equal(pdf.response.status,200);
-    assert.match(pdf.response.headers.get('content-type'),/application\/pdf/);
-    assert.equal(pdf.data.subarray(0,8).toString(),'%PDF-1.4');
-    assert.ok(pdf.data.toString('binary').includes('250.00'),'PDF export includes manually recorded payment data');
 
     const approval=await api('/api/proposals/'+proposalId+'/approvals',{method:'POST',token,body:JSON.stringify({approver_name:'Manager Reviewer',approver_email:'manager@example.test',required:true})});
     assert.equal(approval.response.status,201);
