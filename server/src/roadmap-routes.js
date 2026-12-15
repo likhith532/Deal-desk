@@ -116,10 +116,15 @@ export function registerRoadmapRoutes(app, { auth, asyncRoute, query, withTransa
     const company=asText(req.body?.company), phone=asText(req.body?.phone);
     if(name.length<2||name.length>160||email.length>254||company.length>200||phone.length>50)
       return res.status(400).json({error:'Enter valid client details.'});
-    const result=await query(`UPDATE clients SET name=$1,email=$2,company=$3,phone=$4,normalized_key=lower(btrim(COALESCE(NULLIF($2,''),$1))),updated_at=NOW()
-      WHERE id=$5 AND user_id=$6 RETURNING *`,[name,email||null,company,phone,req.params.id,req.user.sub]);
-    if(!result.rowCount)return res.status(404).json({error:'Client not found.'});
-    res.json(result.rows[0]);
+    try {
+      const result=await query(`UPDATE clients SET name=$1,email=$2,company=$3,phone=$4,normalized_key=lower(btrim(COALESCE(NULLIF($2,''),$1))),updated_at=NOW()
+        WHERE id=$5 AND user_id=$6 RETURNING *`,[name,email||null,company,phone,req.params.id,req.user.sub]);
+      if(!result.rowCount)return res.status(404).json({error:'Client not found.'});
+      res.json(result.rows[0]);
+    } catch(error) {
+      if(error.code==='23505')return res.status(409).json({error:'A client with this email or name already exists.'});
+      throw error;
+    }
   }));
   app.post('/api/clients/:id/notes', auth, asyncRoute(async (req,res)=>{
     const note=asText(req.body?.note);
