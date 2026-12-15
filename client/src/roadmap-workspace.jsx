@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
+import './roadmap-workspace.css';
 
 async function api(path, options = {}) {
   const token = localStorage.getItem('dealdesk_token');
