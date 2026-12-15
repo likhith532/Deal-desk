@@ -171,6 +171,7 @@ export function registerRoadmapRoutes(app, { auth, asyncRoute, query, withTransa
       await client.query("SELECT set_config('dealdesk.actor','human',true)");
       const result=await client.query(`UPDATE proposals SET title=$1,client_name=$2,client_email=$3,summary=$4,sections=$5,line_items=$6,currency=$7,valid_until=$8,terms=$9,updated_at=NOW()
         WHERE id=$10 AND user_id=$11 AND status='draft' RETURNING *`,[snapshot.title,snapshot.client_name,snapshot.client_email, snapshot.summary,JSON.stringify(snapshot.sections||[]),JSON.stringify(snapshot.line_items||[]),snapshot.currency,snapshot.valid_until||null,snapshot.terms||'',req.params.id,req.user.sub]);
+      if(result.rowCount)await client.query('INSERT INTO proposal_events(proposal_id,type,detail) VALUES($1,$2,$3)',[req.params.id,'edited',JSON.stringify({source:'human',change:'version_restored',version_id:req.params.versionId})]);
       return result.rows[0];
     });
     if(!updated)return res.status(409).json({error:'Only draft proposals can be restored.'});
