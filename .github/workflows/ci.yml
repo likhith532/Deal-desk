@@ -73,7 +73,6 @@ jobs:
           node --check server/src/mcp.js
           node --check server/src/db.js
           node --check server/src/validation.js
-          node --check server/src/db.js
           node --check server/src/auth-validation.js
           node --check server/tests/workflow.integration.test.js
           node --check server/tests/templates.integration.test.js
