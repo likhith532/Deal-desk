@@ -1,0 +1,68 @@
+import { test, expect } from '@playwright/test';
+import crypto from 'node:crypto';
+
+test('CRM, proposal versions, PDF, manager approval, milestones and client revision requests work together', async ({ page }) => {
+  const suffix=crypto.randomUUID();
+  await page.goto('/register');
+  await page.getByLabel('Your name').fill('Roadmap E2E Owner');
+  await page.getByLabel('Email address').fill('roadmap-e2e-'+suffix+'@example.test');
+  await page.getByLabel('Password').fill('browser-test-password-123');
+  await page.getByRole('button',{name:/create account/i}).click();
+  await expect(page).toHaveURL(/\/$/);
+
+  await page.goto('/proposals/new');
+  await page.getByLabel('Proposal title').fill('Roadmap E2E Proposal');
+  await page.getByLabel('Client name').fill('Roadmap E2E Client');
+  await page.getByLabel('Client email').fill('client-'+suffix+'@example.test');
+  await page.getByLabel('Short summary').fill('A proposal used to verify the additive roadmap modules.');
+  await page.getByRole('button',{name:'Save changes'}).click();
+  await expect(page).toHaveURL(/\/proposals\/[0-9a-f-]+$/);
+  const proposalUrl=page.url();
+
+  await page.getByLabel('Proposal title').fill('Roadmap E2E Proposal Revised');
+  await page.getByRole('button',{name:'Save changes'}).click();
+  await page.reload();
+  await expect(page.getByText(/Version 1/)).toBeVisible();
+
+  const downloadPromise=page.waitForEvent('download');
+  await page.getByRole('button',{name:'Download proposal PDF'}).click();
+  const download=await downloadPromise;
+  expect(download.suggestedFilename()).toMatch(/proposal-.*\.pdf/);
+
+  await page.getByLabel('Approver name').fill('Roadmap Manager');
+  await page.getByLabel('Approver email').fill('manager-'+suffix+'@example.test');
+  await page.getByRole('button',{name:/request approval and copy link/i}).click();
+  const approvalLink=page.getByRole('link',{name:'Open review link'});
+  await expect(approvalLink).toBeVisible();
+  const approvalUrl=await approvalLink.getAttribute('href');
+  await page.goto(approvalUrl);
+  await page.getByRole('button',{name:'Approve'}).click();
+  await expect(page.getByText(/approval is recorded/i)).toBeVisible();
+
+  await page.goto(proposalUrl);
+  await page.getByRole('button',{name:/publish proposal/i}).click();
+  await expect(page.locator('.published-banner')).toBeVisible();
+  const publicUrl=await page.locator('.published-link code').innerText();
+  await page.goto(publicUrl);
+  const revision=page.locator('.roadmap-revision-form');
+  await revision.getByLabel('Your name').fill('Roadmap Client Reviewer');
+  await revision.getByLabel('Email').fill('reviewer-'+suffix+'@example.test');
+  await revision.getByLabel('What would you like changed?').fill('Please extend the delivery timeline.');
+  await revision.getByRole('button',{name:'Send revision request'}).click();
+  await expect(revision.getByText(/revision request has been sent/i)).toBeVisible();
+
+  await page.goto('/clients');
+  const clientRow=page.getByRole('button',{name:/Roadmap E2E Client/});
+  await expect(clientRow).toBeVisible();
+  await clientRow.click();
+  await page.getByLabel('Add note').fill('Follow up next week.');
+  await page.getByRole('button',{name:'Save note'}).click();
+  await expect(page.getByText('Follow up next week.')).toBeVisible();
+
+  await page.goto('/payments');
+  await page.getByLabel('Proposal').selectOption({label:/Roadmap E2E Proposal Revised/});
+  await page.getByLabel('Milestone').fill('Final delivery');
+  await page.getByLabel('Amount').fill('500');
+  await page.getByRole('button',{name:'Save milestone'}).click();
+  await expect(page.getByText('Final delivery')).toBeVisible();
+});
