@@ -22,7 +22,7 @@ export default defineConfig({
       reuseExistingServer: !process.env.CI,
       timeout: 120_000,
       env: {
-        NODE_ENV: 'test',
+        NODE_ENV: 'development',
         PORT: '3000',
         DATABASE_URL: databaseUrl,
         JWT_SECRET: process.env.JWT_SECRET || 'dealdesk-playwright-test-secret-at-least-32-characters',
