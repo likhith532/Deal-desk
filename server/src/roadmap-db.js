@@ -126,11 +126,14 @@ export async function initRoadmapDb(query) {
     token_hash TEXT NOT NULL UNIQUE,
     status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','approved','rejected')),
     required BOOLEAN NOT NULL DEFAULT TRUE,
+    revision_hash TEXT NOT NULL DEFAULT '',
     comment TEXT NOT NULL DEFAULT '',
     requested_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     responded_at TIMESTAMPTZ
   )`);
-  await query('CREATE INDEX IF NOT EXISTS proposal_approvals_proposal_idx ON proposal_approvals(user_id,proposal_id,requested_at DESC)');
+  // Additive migration for databases created before approvals were version-bound.
+  await query("ALTER TABLE proposal_approvals ADD COLUMN IF NOT EXISTS revision_hash TEXT NOT NULL DEFAULT ''");
+  await query('CREATE INDEX IF NOT EXISTS proposal_approvals_proposal_idx ON proposal_approvals(user_id,proposal_id,revision_hash,requested_at DESC)');
 
   await query(`CREATE TABLE IF NOT EXISTS proposal_revision_requests (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
