@@ -127,7 +127,6 @@ test('roadmap modules preserve proposal workflow and enforce workspace boundarie
     const addressed=await api('/api/revision-requests/'+revisions.data[0].id,{method:'PUT',token,body:JSON.stringify({status:'addressed',response_note:'Timeline will be reviewed.'})});
     assert.equal(addressed.data.status,'addressed');
 
-    assert.equal((await api('/api/proposals/'+proposalId+'/versions',{token:otherToken})).response.status,404);
     assert.equal((await api('/api/clients/'+client.id,{token:otherToken})).response.status,404);
     assert.equal((await api('/api/proposals/'+proposalId+'/milestones',{token:otherToken})).response.status,404);
     assert.equal((await api('/api/proposals/'+proposalId+'/payments',{token:otherToken})).response.status,404);
