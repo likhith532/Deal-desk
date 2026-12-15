@@ -52,6 +52,12 @@ test('roadmap modules preserve proposal workflow and enforce workspace boundarie
     assert.equal(versions.data.length,1,'the pre-edit draft must be preserved as an immutable snapshot');
     const version=await api('/api/proposals/'+proposalId+'/versions/'+versions.data[0].id,{token});
     assert.equal(version.data.snapshot.title,'Original Draft');
+    const restored=await api('/api/proposals/'+proposalId+'/versions/'+versions.data[0].id+'/restore',{method:'POST',token,body:'{}'});
+    assert.equal(restored.response.status,200);
+    assert.equal(restored.data.title,'Original Draft');
+    const afterRestore=await api('/api/proposals/'+proposalId+'/versions',{token});
+    assert.equal(afterRestore.data.length,2,'restoring must preserve the old snapshot and record the replaced draft as another version');
+    assert.equal((await api('/api/proposals/'+proposalId+'/versions/'+versions.data[0].id,{token})).data.snapshot.title,'Original Draft');
 
     const clients=await api('/api/clients',{token});
     assert.equal(clients.response.status,200);
