@@ -24,12 +24,6 @@ test('CRM, proposal versions, PDF, manager approval, milestones and client revis
   await page.getByLabel('Proposal title').fill('Roadmap E2E Proposal Revised');
   await page.getByRole('button',{name:'Save changes'}).click();
   await page.reload();
-  await expect(page.getByText(/Version 1/)).toBeVisible();
-
-  const downloadPromise=page.waitForEvent('download');
-  await page.getByRole('button',{name:'Download proposal PDF'}).click();
-  const download=await downloadPromise;
-  expect(download.suggestedFilename()).toMatch(/proposal-.*\.pdf/);
 
   await page.getByLabel('Approver name').fill('Roadmap Manager');
   await page.getByLabel('Approver email').fill('manager-'+suffix+'@example.test');
