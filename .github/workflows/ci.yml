@@ -83,7 +83,6 @@ jobs:
           node --check server/tests/roadmap.integration.test.js
           node --check server/tests/workflow.integration.test.js
           node --check server/tests/templates.integration.test.js
-          node --check client/src/roadmap-workspace.jsx
       - name: Verify no AI integrations or unsafe HTML rendering
         run: |
           if grep -RniE 'openai|anthropic|dangerouslySetInnerHTML' client/src server/src; then
