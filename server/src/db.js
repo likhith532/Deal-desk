@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import pg from 'pg';
 import crypto from 'node:crypto';
 import bcrypt from 'bcryptjs';
+import { initRoadmapDb } from './roadmap-db.js';
 
 const currentDir = path.dirname(fileURLToPath(import.meta.url));
 dotenv.config({ path: path.resolve(currentDir, '../../.env') });
@@ -62,6 +63,8 @@ export async function initDb() {
   await query('CREATE INDEX IF NOT EXISTS proposals_user_updated_idx ON proposals(user_id,updated_at DESC)');
   await query('CREATE INDEX IF NOT EXISTS events_proposal_created_idx ON proposal_events(proposal_id,created_at DESC)');
   await query('CREATE INDEX IF NOT EXISTS proposals_user_follow_up_idx ON proposals(user_id,follow_up_at) WHERE follow_up_at IS NOT NULL');
+
+  await initRoadmapDb(query);
 
   if (String(process.env.SEED_DEMO).toLowerCase() === 'true') {
     const exists = await query('SELECT id FROM users WHERE email=$1', ['demo@dealdesk.app']);
