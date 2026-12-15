@@ -120,16 +120,6 @@ function makeServer(user) {
     const result=await query('DELETE FROM proposal_templates WHERE id=$1 AND user_id=$2 RETURNING id',[id,user.id]);
     return text({success:!!result.rowCount,id});
   });
-  server.registerTool('list_proposal_versions', { title:'List proposal versions', description:'List immutable snapshots captured before draft edits.', inputSchema:{proposal_id:z.string().uuid()} }, async({proposal_id}) => {
-    const owned=await query('SELECT id FROM proposals WHERE id=$1 AND user_id=$2',[proposal_id,user.id]);
-    if(!owned.rowCount)return text({success:false,error:'Proposal not found.'});
-    const result=await query('SELECT id,version_number,actor,created_at FROM proposal_versions WHERE proposal_id=$1 AND user_id=$2 ORDER BY version_number DESC',[proposal_id,user.id]);
-    return text(result.rows);
-  });
-  server.registerTool('get_proposal_version', { title:'Get proposal version', description:'Read one historical proposal snapshot.', inputSchema:{proposal_id:z.string().uuid(),version_id:z.string().uuid()} }, async({proposal_id,version_id}) => {
-    const result=await query('SELECT id,version_number,actor,created_at,snapshot FROM proposal_versions WHERE id=$1 AND proposal_id=$2 AND user_id=$3',[version_id,proposal_id,user.id]);
-    return text(result.rowCount?result.rows[0]:{success:false,error:'Proposal version not found.'});
-  });
   server.registerTool('list_clients', { title:'List CRM clients', description:'List client profiles in this workspace, with proposal and note counts.', inputSchema:{} }, async() => {
     const result=await query('SELECT c.id,c.name,c.email,c.company,c.phone,c.updated_at,COUNT(DISTINCT p.id)::int AS proposal_count,COUNT(DISTINCT n.id)::int AS note_count FROM clients c LEFT JOIN proposals p ON p.client_id=c.id AND p.user_id=c.user_id LEFT JOIN client_notes n ON n.client_id=c.id AND n.user_id=c.user_id WHERE c.user_id=$1 GROUP BY c.id ORDER BY c.updated_at DESC',[user.id]);
     return text(result.rows);
