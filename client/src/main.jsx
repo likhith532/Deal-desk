@@ -41,7 +41,7 @@ function AppShell({session,children}) {
    <button className="workspace-switch" type="button"><span>My Workspace</span><span>⌄</span></button>
    <nav aria-label="Main navigation">
     <NavLink to="/" end onClick={()=>setMobileOpen(false)} className={({isActive})=>isActive?"nav-link active":"nav-link"}><span>⌂</span>Overview</NavLink>
-    <NavLink to="/templates" onClick={()=>setMobileOpen(false)} className={({isActive})=>isActive?"nav-link active":"nav-link"}><span>▧</span>Templates</NavLink>
+<NavLink to="/templates" onClick={()=>setMobileOpen(false)} className={({isActive})=>isActive?"nav-link active":"nav-link"}><span>▧</span>Templates</NavLink>
     <NavLink to="/proposals" onClick={()=>setMobileOpen(false)} className={({isActive})=>isActive?"nav-link active":"nav-link"}><span>▤</span>Proposals</NavLink>
     <NavLink to="/clients" onClick={()=>setMobileOpen(false)} className={({isActive})=>isActive?"nav-link active":"nav-link"}><span>♧</span>Clients</NavLink>
     <NavLink to="/follow-ups" onClick={()=>setMobileOpen(false)} className={({isActive})=>isActive?"nav-link active":"nav-link"}><span>▣</span>Follow-ups</NavLink>
