@@ -67,4 +67,9 @@ test('CRM, proposal versions, PDF, manager approval, milestones and client revis
   await page.getByLabel('Amount').fill('500');
   await page.getByRole('button',{name:'Save milestone'}).click();
   await expect(page.getByText('Final delivery')).toBeVisible();
+  await page.getByLabel('Proposal').nth(1).selectOption({label:'Roadmap E2E Proposal Revised — Roadmap E2E Client'});
+  await page.getByLabel('Amount').nth(1).fill('250');
+  await page.getByLabel('Method').fill('Bank transfer');
+  await page.getByRole('button',{name:'Record payment'}).click();
+  await expect(page.getByText('Bank transfer')).toBeVisible();
 });
