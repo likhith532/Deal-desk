@@ -65,7 +65,6 @@ test('CRM, proposal approval, milestones, payments and client revision requests 
 
   await page.goto('/payments');
   const milestoneProposal=page.getByLabel('Proposal').first();
-  await expect(milestoneProposal.locator('option').filter({has:page.locator('option')}).first()).toHaveCount(1);
   await expect(milestoneProposal.locator(`option[value="${proposalId}"]`)).toHaveCount(1);
   await milestoneProposal.selectOption(proposalId);
   await page.getByLabel('Milestone').fill('Final delivery');
