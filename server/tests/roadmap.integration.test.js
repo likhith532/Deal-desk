@@ -1,0 +1,106 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
+import bcrypt from 'bcryptjs';
+import jwt from 'jsonwebtoken';
+
+const databaseUrl = process.env.TEST_DATABASE_URL;
+
+test('roadmap modules preserve proposal workflow and enforce workspace boundaries', { skip: !databaseUrl }, async () => {
+  process.env.NODE_ENV = 'test';
+  process.env.DATABASE_URL = databaseUrl;
+  process.env.JWT_SECRET = 'roadmap-integration-secret-at-least-32-characters';
+  process.env.BASE_URL = 'http://127.0.0.1';
+  process.env.SEED_DEMO = 'false';
+
+  const [{ app }, db] = await Promise.all([import('../src/index.js'), import('../src/db.js')]);
+  const { initDb, query, pool } = db;
+  await initDb();
+  const suffix = crypto.randomUUID();
+  const passwordHash = await bcrypt.hash('roadmap-integration-password', 4);
+  const user = (await query('INSERT INTO users(name,email,password_hash,mcp_token) VALUES($1,$2,$3,$4) RETURNING id',
+    ['Roadmap Owner', 'roadmap-' + suffix + '@example.test', passwordHash, crypto.randomBytes(32).toString('hex')])).rows[0];
+  const other = (await query('INSERT INTO users(name,email,password_hash,mcp_token) VALUES($1,$2,$3,$4) RETURNING id',
+    ['Other Owner', 'roadmap-other-' + suffix + '@example.test', passwordHash, crypto.randomBytes(32).toString('hex')])).rows[0];
+  const token = jwt.sign({sub:user.id},process.env.JWT_SECRET,{expiresIn:'1h'});
+  const otherToken = jwt.sign({sub:other.id},process.env.JWT_SECRET,{expiresIn:'1h'});
+  const server = app.listen(0);
+  await new Promise(resolve=>server.once('listening',resolve));
+  const origin='http://127.0.0.1:'+server.address().port;
+  async function api(path,options={}) {
+    const response=await fetch(origin+path,{...options,headers:{
+      ...(options.body?{'Content-Type':'application/json'}:{}),
+      ...(options.token?{Authorization:'Bearer '+options.token}:{})
+    }});
+    const type=response.headers.get('content-type')||'';
+    const data=response.status===204?null:type.includes('application/json')?await response.json():Buffer.from(await response.arrayBuffer());
+    return {response,data};
+  }
+
+  try {
+    const proposalPayload={title:'Original Draft',client_name:'Roadmap Client',client_email:'client-'+suffix+'@example.test',summary:'Original summary',
+      sections:[{heading:'Scope',body:'Original work'}],line_items:[{description:'Design',quantity:1,unit_price:1000}],currency:'INR',terms:'Original terms'};
+    const created=await api('/api/proposals',{method:'POST',token,body:JSON.stringify(proposalPayload)});
+    assert.equal(created.response.status,201);
+    const proposalId=created.data.id;
+    const slug=created.data.slug;
+
+    const edited=await api('/api/proposals/'+proposalId,{method:'PUT',token,body:JSON.stringify({...proposalPayload,title:'Edited Draft',summary:'Updated summary'})});
+    assert.equal(edited.response.status,200);
+    const versions=await api('/api/proposals/'+proposalId+'/versions',{token});
+    assert.equal(versions.response.status,200);
+    assert.equal(versions.data.length,1,'the pre-edit draft must be preserved as an immutable snapshot');
+    const version=await api('/api/proposals/'+proposalId+'/versions/'+versions.data[0].id,{token});
+    assert.equal(version.data.snapshot.title,'Original Draft');
+
+    const clients=await api('/api/clients',{token});
+    assert.equal(clients.response.status,200);
+    const client=clients.data.find(x=>x.email===proposalPayload.client_email);
+    assert.ok(client,'existing proposal client should be backfilled into CRM');
+    const note=await api('/api/clients/'+client.id+'/notes',{method:'POST',token,body:JSON.stringify({note:'Discussed launch schedule.'})});
+    assert.equal(note.response.status,201);
+    const contact=await api('/api/clients/'+client.id+'/contacts',{method:'POST',token,body:JSON.stringify({contact_type:'call',subject:'Kickoff call',details:'Discussed requirements.',proposal_id:proposalId})});
+    assert.equal(contact.response.status,201);
+    const profile=await api('/api/clients/'+client.id,{token});
+    assert.equal(profile.data.notes.length,1);
+    assert.equal(profile.data.contacts.length,1);
+    assert.equal(profile.data.proposals.length,1);
+
+    const milestone=await api('/api/proposals/'+proposalId+'/milestones',{method:'POST',token,body:JSON.stringify({title:'Advance payment',amount:500,currency:'INR'})});
+    assert.equal(milestone.response.status,201);
+    const paid=await api('/api/milestones/'+milestone.data.id,{method:'PUT',token,body:JSON.stringify({status:'paid'})});
+    assert.equal(paid.data.status,'paid');
+    assert.ok(paid.data.paid_at,'marking paid records a timestamp but does not collect money');
+
+    const pdf=await api('/api/proposals/'+proposalId+'/pdf',{token});
+    assert.equal(pdf.response.status,200);
+    assert.match(pdf.response.headers.get('content-type'),/application\/pdf/);
+    assert.equal(pdf.data.subarray(0,8).toString(),'%PDF-1.4');
+
+    const approval=await api('/api/proposals/'+proposalId+'/approvals',{method:'POST',token,body:JSON.stringify({approver_name:'Manager Reviewer',approver_email:'manager@example.test',required:true})});
+    assert.equal(approval.response.status,201);
+    const blockedPublish=await api('/api/proposals/'+proposalId+'/publish',{method:'POST',token,body:'{}'});
+    assert.equal(blockedPublish.response.status,409,'a required pending approval blocks publishing');
+    const approvalToken=new URL(approval.data.approval_url).pathname.split('/').at(-1);
+    const approved=await api('/api/approval/'+approvalToken+'/respond',{method:'POST',body:JSON.stringify({action:'approved',comment:'Approved for publication.'})});
+    assert.equal(approved.response.status,200);
+    const published=await api('/api/proposals/'+proposalId+'/publish',{method:'POST',token,body:'{}'});
+    assert.equal(published.response.status,200,'the existing human publish action works after required approval');
+
+    const revision=await api('/api/public/'+slug+'/revision-requests',{method:'POST',body:JSON.stringify({requester_name:'Client Reviewer',requester_email:'client@example.test',message:'Please adjust the delivery timeline.'})});
+    assert.equal(revision.response.status,201);
+    const revisions=await api('/api/proposals/'+proposalId+'/revision-requests',{token});
+    assert.equal(revisions.response.status,200);
+    assert.equal(revisions.data.length,1);
+    const addressed=await api('/api/revision-requests/'+revisions.data[0].id,{method:'PUT',token,body:JSON.stringify({status:'addressed',response_note:'Timeline will be reviewed.'})});
+    assert.equal(addressed.data.status,'addressed');
+
+    assert.equal((await api('/api/proposals/'+proposalId+'/versions',{token:otherToken})).response.status,404);
+    assert.equal((await api('/api/clients/'+client.id,{token:otherToken})).response.status,404);
+    assert.equal((await api('/api/proposals/'+proposalId+'/milestones',{token:otherToken})).response.status,404);
+  } finally {
+    await new Promise(resolve=>server.close(resolve));
+    await query('DELETE FROM users WHERE id = ANY($1::uuid[])',[[user.id,other.id]]);
+    await pool.end();
+  }
+});
