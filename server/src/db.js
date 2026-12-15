@@ -56,6 +56,9 @@ export async function initDb() {
   await query(`ALTER TABLE proposals ADD COLUMN IF NOT EXISTS follow_up_at TIMESTAMPTZ`);
   await query(`ALTER TABLE proposals ADD COLUMN IF NOT EXISTS follow_up_note TEXT NOT NULL DEFAULT ''`);
   await query(`CREATE TABLE IF NOT EXISTS proposal_events(id BIGSERIAL PRIMARY KEY,proposal_id UUID NOT NULL REFERENCES proposals(id) ON DELETE CASCADE,type TEXT NOT NULL CHECK(type IN('created','edited','published','viewed','accepted','declined','unpublished','deleted')),detail JSONB NOT NULL DEFAULT '{}'::jsonb,created_at TIMESTAMPTZ NOT NULL DEFAULT NOW())`);
+  await query(`CREATE TABLE IF NOT EXISTS proposal_templates(id UUID PRIMARY KEY DEFAULT gen_random_uuid(),user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,name TEXT NOT NULL,description TEXT NOT NULL DEFAULT '',title TEXT NOT NULL DEFAULT '',summary TEXT NOT NULL DEFAULT '',sections JSONB NOT NULL DEFAULT '[]'::jsonb,line_items JSONB NOT NULL DEFAULT '[]'::jsonb,currency TEXT NOT NULL DEFAULT 'INR' CHECK(currency IN('USD','EUR','GBP','INR')),terms TEXT NOT NULL DEFAULT '',created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW())`);
+  await query('CREATE UNIQUE INDEX IF NOT EXISTS proposal_templates_user_name_idx ON proposal_templates(user_id,LOWER(name))');
+  await query('CREATE INDEX IF NOT EXISTS proposal_templates_user_updated_idx ON proposal_templates(user_id,updated_at DESC)');
   await query('CREATE INDEX IF NOT EXISTS proposals_user_updated_idx ON proposals(user_id,updated_at DESC)');
   await query('CREATE INDEX IF NOT EXISTS events_proposal_created_idx ON proposal_events(proposal_id,created_at DESC)');
   await query('CREATE INDEX IF NOT EXISTS proposals_user_follow_up_idx ON proposals(user_id,follow_up_at) WHERE follow_up_at IS NOT NULL');

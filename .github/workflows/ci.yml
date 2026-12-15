@@ -3,7 +3,7 @@ name: DealDesk CI
 on:
   workflow_dispatch:
   push:
-    branches: [main, audit/npm-security-check, fix/reliable-sync-integration-tests, feat/dashboard-refresh, feat/operational-workspace, security/restore-auth]
+    branches: [main, audit/npm-security-check, fix/reliable-sync-integration-tests, feat/dashboard-refresh, feat/operational-workspace, security/restore-auth, ui/dashboard-reference-refresh]
   pull_request:
     branches: [main]
 
@@ -41,6 +41,10 @@ jobs:
         run: npm run build
       - name: Run dashboard utility and PostgreSQL workflow integration tests
         run: npm test
+      - name: Install Chromium for browser verification
+        run: cd client && npx playwright install --with-deps chromium
+      - name: Run browser-based proposal template end-to-end test
+        run: npm --prefix client run test:e2e
       - name: Run complete npm dependency security audits
         shell: bash
         run: |
@@ -75,6 +79,7 @@ jobs:
           node --check server/src/validation.js
           node --check server/src/auth-validation.js
           node --check server/tests/workflow.integration.test.js
+          node --check server/tests/templates.integration.test.js
       - name: Verify no AI integrations or unsafe HTML rendering
         run: |
           if grep -RniE 'openai|anthropic|dangerouslySetInnerHTML' client/src server/src; then
