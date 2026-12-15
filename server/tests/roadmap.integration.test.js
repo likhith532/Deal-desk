@@ -100,8 +100,44 @@ test('roadmap modules preserve proposal workflow and enforce workspace boundarie
     const approvalToken=new URL(approval.data.approval_url).pathname.split('/').at(-1);
     const approved=await api('/api/approval/'+approvalToken+'/respond',{method:'POST',body:JSON.stringify({action:'approved',comment:'Approved for publication.'})});
     assert.equal(approved.response.status,200);
+
+    // An edit changes the proposal revision and invalidates prior approvals.
+    const editedAfterApproval=await api('/api/proposals/'+proposalId,{method:'PUT',token,body:JSON.stringify({...proposalPayload,summary:'Changed after manager approval'})});
+    assert.equal(editedAfterApproval.response.status,200);
+    const staleApprovalPublish=await api('/api/proposals/'+proposalId+'/publish',{method:'POST',token,body:'{}'});
+    assert.equal(staleApprovalPublish.response.status,409,'approval for an older proposal revision cannot authorize the edited version');
+
+    // Every required approver for the same revision must approve; a newer approval cannot bypass an older pending one.
+    const approverA=await api('/api/proposals/'+proposalId+'/approvals',{method:'POST',token,body:JSON.stringify({approver_name:'Approver A',approver_email:'approver-a@example.test',required:true})});
+    const approverB=await api('/api/proposals/'+proposalId+'/approvals',{method:'POST',token,body:JSON.stringify({approver_name:'Approver B',approver_email:'approver-b@example.test',required:true})});
+    assert.equal(approverA.response.status,201);
+    assert.equal(approverB.response.status,201);
+    const tokenA=new URL(approverA.data.approval_url).pathname.split('/').at(-1);
+    const tokenB=new URL(approverB.data.approval_url).pathname.split('/').at(-1);
+    const approvedB=await api('/api/approval/'+tokenB+'/respond',{method:'POST',body:JSON.stringify({action:'approved',comment:'Approved.'})});
+    assert.equal(approvedB.response.status,200);
+    const pendingAStillBlocks=await api('/api/proposals/'+proposalId+'/publish',{method:'POST',token,body:'{}'});
+    assert.equal(pendingAStillBlocks.response.status,409,'a newer approval cannot bypass an older required pending approval');
+    const rejectedA=await api('/api/approval/'+tokenA+'/respond',{method:'POST',body:JSON.stringify({action:'rejected',comment:'Needs changes.'})});
+    assert.equal(rejectedA.response.status,200);
+    const approverC=await api('/api/proposals/'+proposalId+'/approvals',{method:'POST',token,body:JSON.stringify({approver_name:'Approver C',approver_email:'approver-c@example.test',required:true})});
+    assert.equal(approverC.response.status,201);
+    const tokenC=new URL(approverC.data.approval_url).pathname.split('/').at(-1);
+    const approvedC=await api('/api/approval/'+tokenC+'/respond',{method:'POST',body:JSON.stringify({action:'approved',comment:'Approved.'})});
+    assert.equal(approvedC.response.status,200);
+    const rejectedStillBlocks=await api('/api/proposals/'+proposalId+'/publish',{method:'POST',token,body:'{}'});
+    assert.equal(rejectedStillBlocks.response.status,409,'a newer approved record cannot bypass an older required rejection');
+
+    // A further content edit creates a new revision; fresh approvals for that exact version permit publishing.
+    const finalEdit=await api('/api/proposals/'+proposalId,{method:'PUT',token,body:JSON.stringify({...proposalPayload,summary:'Final approved version'})});
+    assert.equal(finalEdit.response.status,200);
+    const finalApproval=await api('/api/proposals/'+proposalId+'/approvals',{method:'POST',token,body:JSON.stringify({approver_name:'Final Manager',approver_email:'final-manager@example.test',required:true})});
+    assert.equal(finalApproval.response.status,201);
+    const finalToken=new URL(finalApproval.data.approval_url).pathname.split('/').at(-1);
+    const finalApproved=await api('/api/approval/'+finalToken+'/respond',{method:'POST',body:JSON.stringify({action:'approved',comment:'Approved for publication.'})});
+    assert.equal(finalApproved.response.status,200);
     const published=await api('/api/proposals/'+proposalId+'/publish',{method:'POST',token,body:'{}'});
-    assert.equal(published.response.status,200,'the existing human publish action works after required approval');
+    assert.equal(published.response.status,200,'the existing human publish action works after every required approval for the current version');
 
     const revision=await api('/api/public/'+slug+'/revision-requests',{method:'POST',body:JSON.stringify({requester_name:'Client Reviewer',requester_email:'client@example.test',message:'Please adjust the delivery timeline.'})});
     assert.equal(revision.response.status,201);
