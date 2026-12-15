@@ -27,13 +27,14 @@ export function RoadmapWorkspace({type}) {
   const [profile,setProfile]=useState(null);
   const [milestones,setMilestones]=useState([]);
   const [form,setForm]=useState({name:'',email:'',company:'',phone:''});
+  const [profileForm,setProfileForm]=useState({name:'',email:'',company:'',phone:''});
   const [note,setNote]=useState('');
   const [contact,setContact]=useState({contact_type:'call',subject:'',details:''});
   const [payment,setPayment]=useState({proposal_id:'',title:'',amount:'',currency:'INR',due_date:'',note:''});
   const [error,setError]=useState('');
   const [busy,setBusy]=useState(false);
   async function loadClients(){const rows=await api('/clients');setClients(rows);}
-  async function openClient(id){setSelected(id);setProfile(await api('/clients/'+id));}
+  async function openClient(id){setSelected(id);const data=await api('/clients/'+id);setProfile(data);setProfileForm({name:data.client.name||'',email:data.client.email||'',company:data.client.company||'',phone:data.client.phone||''});}
   async function loadPayments(){
     const rows=await api('/proposals');setProposals(rows);
     const all=await Promise.all(rows.map(async p=>({proposal:p,items:await api('/proposals/'+p.id+'/milestones')})));
@@ -42,6 +43,7 @@ export function RoadmapWorkspace({type}) {
   useEffect(()=>{(type==='clients'?loadClients():loadPayments()).catch(e=>setError(e.message));},[type]);
   async function run(work){setBusy(true);setError('');try{await work();}catch(e){setError(e.message);}finally{setBusy(false);}}
   async function createClient(e){e.preventDefault();await run(async()=>{const created=await api('/clients',{method:'POST',body:JSON.stringify(form)});setForm({name:'',email:'',company:'',phone:''});await loadClients();await openClient(created.id);});}
+  async function saveProfile(e){e.preventDefault();await run(async()=>{await api('/clients/'+selected,{method:'PUT',body:JSON.stringify(profileForm)});await loadClients();await openClient(selected);});}
   async function addNote(e){e.preventDefault();await run(async()=>{await api('/clients/'+selected+'/notes',{method:'POST',body:JSON.stringify({note})});setNote('');await openClient(selected);});}
   async function addContact(e){e.preventDefault();await run(async()=>{await api('/clients/'+selected+'/contacts',{method:'POST',body:JSON.stringify(contact)});setContact({contact_type:'call',subject:'',details:''});await openClient(selected);});}
   async function addPayment(e){e.preventDefault();await run(async()=>{await api('/proposals/'+payment.proposal_id+'/milestones',{method:'POST',body:JSON.stringify({...payment,amount:Number(payment.amount),due_date:payment.due_date||null})});setPayment({...payment,title:'',amount:'',due_date:'',note:''});await loadPayments();});}
@@ -57,7 +59,7 @@ export function RoadmapWorkspace({type}) {
     </form></section>
     <div className="roadmap-two-col"><section className="workspace-panel"><h2>Client directory</h2>{clients.length===0?<p>No client profiles yet. Existing proposal clients will appear here automatically.</p>:clients.map(c=><button type="button" className={'roadmap-client-row '+(selected===c.id?'selected':'')} key={c.id} onClick={()=>openClient(c.id)}><b>{c.name}</b><small>{c.email||'No email'} · {c.proposal_count} proposals · {c.note_count} notes</small></button>)}</section>
     <section className="workspace-panel"><h2>Client profile</h2>{!profile?<p>Select a client to view its profile and history.</p>:<>
-      <h3>{profile.client.name}</h3><p>{profile.client.email||'No email'} {profile.client.company?' · '+profile.client.company:''}</p>
+      <h3>{profile.client.name}</h3><form onSubmit={saveProfile} className="roadmap-stack"><label>Name<input required value={profileForm.name} onChange={e=>setProfileForm({...profileForm,name:e.target.value})}/></label><label>Email<input type="email" value={profileForm.email} onChange={e=>setProfileForm({...profileForm,email:e.target.value})}/></label><label>Company<input value={profileForm.company} onChange={e=>setProfileForm({...profileForm,company:e.target.value})}/></label><label>Phone<input value={profileForm.phone} onChange={e=>setProfileForm({...profileForm,phone:e.target.value})}/></label><button className="btn btn-outline" disabled={busy}>Update profile</button></form>
       <h3>Proposal history</h3>{profile.proposals.map(p=><p key={p.id}><Link to={'/proposals/'+p.id}>{p.title}</Link> · {p.status}</p>)}
       <h3>Notes</h3>{profile.notes.map(n=><p className="roadmap-note" key={n.id}>{n.note}<small>{date(n.created_at)}</small></p>)}
       <form onSubmit={addNote}><label>Add note<textarea required maxLength="10000" value={note} onChange={e=>setNote(e.target.value)}/></label><button className="btn btn-primary" disabled={busy}>Save note</button></form>
