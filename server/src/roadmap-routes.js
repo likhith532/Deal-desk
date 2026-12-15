@@ -193,17 +193,26 @@ export function registerRoadmapRoutes(app, { auth, asyncRoute, query, withTransa
 
   // Optional approval gate: it only applies after the owner explicitly requests approval.
   app.post('/api/proposals/:id/approvals', auth, asyncRoute(async(req,res)=>{
-    const proposal=await query('SELECT id,title,status FROM proposals WHERE id=$1 AND user_id=$2',[req.params.id,req.user.sub]);
-    if(!proposal.rowCount)return res.status(404).json({error:'Proposal not found.'});
-    if(proposal.rows[0].status!=='draft')return res.status(409).json({error:'Manager approval can only be requested for a draft proposal.'});
     const name=asText(req.body?.approver_name), email=asText(req.body?.approver_email).toLowerCase();
     const required=req.body?.required!==false;
-    if(name.length<2||name.length>160||!/^\S+@\S+\.\S+$/.test(email)||email.length>254)
+    if(name.length<2||name.length>160||!/^\\S+@\\S+\\.\\S+$/.test(email)||email.length>254)
       return res.status(400).json({error:'Enter a valid approver name and email.'});
     const token=crypto.randomBytes(32).toString('hex');
-    const result=await query(`INSERT INTO proposal_approvals(user_id,proposal_id,approver_name,approver_email,token_hash,required)
-      VALUES($1,$2,$3,$4,$5,$6) RETURNING id,status,approver_name,approver_email,required,requested_at`,[req.user.sub,req.params.id,name,email,hashToken(token),required]);
-    res.status(201).json({...result.rows[0],approval_url:`${publicBase(req)}/approval/${token}`});
+    const outcome=await withTransaction(async client=>{
+      const proposal=await client.query(`SELECT id,status,
+        md5(jsonb_build_object('title',title,'client_name',client_name,'client_email',client_email,'summary',summary,
+         'sections',sections,'line_items',line_items,'currency',currency,'valid_until',valid_until,'terms',terms)::text) AS revision_hash
+        FROM proposals WHERE id=$1 AND user_id=$2 FOR UPDATE`,[req.params.id,req.user.sub]);
+      if(!proposal.rowCount)return {kind:'not_found'};
+      if(proposal.rows[0].status!=='draft')return {kind:'not_draft'};
+      const result=await client.query(`INSERT INTO proposal_approvals(user_id,proposal_id,approver_name,approver_email,token_hash,required,revision_hash)
+        VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING id,status,approver_name,approver_email,required,requested_at`,
+        [req.user.sub,req.params.id,name,email,hashToken(token),required,proposal.rows[0].revision_hash]);
+      return {kind:'created',approval:result.rows[0]};
+    });
+    if(outcome.kind==='not_found')return res.status(404).json({error:'Proposal not found.'});
+    if(outcome.kind==='not_draft')return res.status(409).json({error:'Manager approval can only be requested for a draft proposal.'});
+    res.status(201).json({...outcome.approval,approval_url:`${publicBase(req)}/approval/${token}`});
   }));
   app.get('/api/proposals/:id/approvals', auth, asyncRoute(async(req,res)=>{
     const proposal=await query('SELECT id FROM proposals WHERE id=$1 AND user_id=$2',[req.params.id,req.user.sub]);
