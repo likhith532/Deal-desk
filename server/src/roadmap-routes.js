@@ -105,7 +105,7 @@ export function registerRoadmapRoutes(app, { auth, asyncRoute, query, withTransa
     const client = await query('SELECT * FROM clients WHERE id=$1 AND user_id=$2', [req.params.id,req.user.sub]);
     if (!client.rowCount) return res.status(404).json({ error: 'Client not found.' });
     const [proposals,notes,contacts] = await Promise.all([
-      query('SELECT id,title,status,currency,line_items,updated_at,public_url FROM proposals WHERE client_id=$1 AND user_id=$2 ORDER BY updated_at DESC', [req.params.id,req.user.sub]),
+      query('SELECT id,title,status,currency,line_items,updated_at FROM proposals WHERE client_id=$1 AND user_id=$2 ORDER BY updated_at DESC', [req.params.id,req.user.sub]),
       query('SELECT * FROM client_notes WHERE client_id=$1 AND user_id=$2 ORDER BY created_at DESC', [req.params.id,req.user.sub]),
       query('SELECT * FROM client_contacts WHERE client_id=$1 AND user_id=$2 ORDER BY contacted_at DESC', [req.params.id,req.user.sub])
     ]);
@@ -116,7 +116,7 @@ export function registerRoadmapRoutes(app, { auth, asyncRoute, query, withTransa
     const company=asText(req.body?.company), phone=asText(req.body?.phone);
     if(name.length<2||name.length>160||email.length>254||company.length>200||phone.length>50)
       return res.status(400).json({error:'Enter valid client details.'});
-    const result=await query(`UPDATE clients SET name=$1,email=$2,company=$3,phone=$4,updated_at=NOW()
+    const result=await query(`UPDATE clients SET name=$1,email=$2,company=$3,phone=$4,normalized_key=lower(btrim(COALESCE(NULLIF($2,''),$1))),updated_at=NOW()
       WHERE id=$5 AND user_id=$6 RETURNING *`,[name,email||null,company,phone,req.params.id,req.user.sub]);
     if(!result.rowCount)return res.status(404).json({error:'Client not found.'});
     res.json(result.rows[0]);
@@ -136,7 +136,7 @@ export function registerRoadmapRoutes(app, { auth, asyncRoute, query, withTransa
       return res.status(400).json({error:'Check the contact type, subject and details.'});
     const client=await query('SELECT id FROM clients WHERE id=$1 AND user_id=$2',[req.params.id,req.user.sub]);
     if(!client.rowCount)return res.status(404).json({error:'Client not found.'});
-    if(proposalId){const p=await query('SELECT id FROM proposals WHERE id=$1 AND user_id=$2',[proposalId,req.user.sub]);if(!p.rowCount)return res.status(404).json({error:'Proposal not found.'});}
+    if(proposalId){const p=await query('SELECT id FROM proposals WHERE id=$1 AND user_id=$2 AND client_id=$3',[proposalId,req.user.sub,req.params.id]);if(!p.rowCount)return res.status(404).json({error:'Proposal not found for this client.'});}
     const result=await query(`INSERT INTO client_contacts(user_id,client_id,proposal_id,contact_type,subject,details)
       VALUES($1,$2,$3,$4,$5,$6) RETURNING *`,[req.user.sub,req.params.id,proposalId,type,subject,details]);
     res.status(201).json(result.rows[0]);
