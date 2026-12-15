@@ -64,6 +64,7 @@ test('CRM, proposal approval, milestones, payments and client revision requests 
   await expect(page.getByText('Follow up next week.')).toBeVisible();
 
   await page.goto('/payments');
+  await expect(page.getByText(/Payment records and milestone statuses are tracked separately/)).toBeVisible();
   const milestoneProposal=page.getByLabel('Proposal').first();
   await expect(milestoneProposal.locator(`option[value="${proposalId}"]`)).toHaveCount(1);
   await milestoneProposal.selectOption(proposalId);
