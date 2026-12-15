@@ -82,7 +82,7 @@ export function RoadmapWorkspace({type}) {
       <button className="btn btn-primary" disabled={busy||!payment.proposal_id}>Save milestone</button>
     </form></section>
     
-    <section className="workspace-panel"><h2>Record a received payment</h2><p>Record money received outside DealDesk. This form does not charge clients or connect to a payment gateway.</p><form className="roadmap-inline-form" onSubmit={addPaymentRecord}>
+    <section className="workspace-panel"><h2>Record a received payment</h2><p>Record money received outside DealDesk. This form does not charge clients or connect to a payment gateway. Payment records and milestone statuses are tracked separately; recording or refunding a payment does not automatically change a milestone status.</p><form className="roadmap-inline-form" onSubmit={addPaymentRecord}>
       <label>Proposal<select required value={paymentRecord.proposal_id} onChange={e=>{const p=proposals.find(x=>x.id===e.target.value);setPaymentRecord({...paymentRecord,proposal_id:e.target.value,currency:p?.currency||'INR'});}}><option value="">Select proposal</option>{proposals.map(p=><option key={p.id} value={p.id}>{p.title} — {p.client_name}</option>)}</select></label>
       <label>Amount<input required type="number" min="0" step="0.01" value={paymentRecord.amount} onChange={e=>setPaymentRecord({...paymentRecord,amount:e.target.value})}/></label>
       <label>Payment date<input type="date" required value={paymentRecord.payment_date} onChange={e=>setPaymentRecord({...paymentRecord,payment_date:e.target.value})}/></label>
