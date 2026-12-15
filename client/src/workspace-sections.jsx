@@ -73,6 +73,50 @@ function ProposalsSection() {
     <section className="workspace-panel"><div className="workspace-toolbar"><input aria-label="Search proposals" placeholder="Search proposal or client…" value={query} onChange={e=>setQuery(e.target.value)}/><div className="workspace-toolbar-actions"><label className="workspace-sort">Sort<select value={sort} onChange={e=>setSort(e.target.value)}><option value="updated">Recently updated</option><option value="total">Highest value</option><option value="views">Most viewed</option><option value="title">Title A–Z</option></select></label><button className="btn btn-outline" onClick={exportCsv} disabled={!rows.length}>Export CSV</button><button className="btn btn-outline" onClick={()=>refresh(true)} disabled={loading}>↻ Refresh</button></div></div><div className="workspace-filters">{filters.map(f=><button key={f} className={status===f?'selected':''} onClick={()=>setStatus(f)}>{f==='all'?'All':f[0].toUpperCase()+f.slice(1)} <span>{f==='all'?proposals.length:proposals.filter(p=>p.status===f).length}</span></button>)}</div>{loading?<Loading/>:<ProposalTable rows={rows} emptyTitle={proposals.length?'No matching proposals':'No proposals created yet'} emptyText={proposals.length?'Try another search or status filter.':'Your proposals will appear here after you create one or connect Claude.'}/>}<div className="workspace-footnote">{updatedAt?'Last synced ' + updatedAt.toLocaleTimeString(): 'Waiting for first sync'} · Refreshes every 8 seconds</div></section>
   </>;
 }
+function TemplatesSection() {
+  const empty = { name:'', description:'', title:'', summary:'', sections:[{heading:'',body:''}], line_items:[{description:'',quantity:1,unit_price:0}], currency:'INR', terms:'' };
+  const [templates,setTemplates]=useState([]);
+  const [form,setForm]=useState(empty);
+  const [editing,setEditing]=useState(null);
+  const [loading,setLoading]=useState(true);
+  const [busy,setBusy]=useState(false);
+  const [error,setError]=useState('');
+  const [notice,setNotice]=useState('');
+  async function refresh(){setLoading(true);try{setTemplates(await get('/templates'));setError('');}catch(e){setError(e.message);}finally{setLoading(false);}}
+  useEffect(()=>{refresh();},[]);
+  const update=(key,value)=>setForm(current=>({...current,[key]:value}));
+  const updateSection=(i,key,value)=>update('sections',form.sections.map((s,n)=>n===i?{...s,[key]:value}:s));
+  const updateItem=(i,key,value)=>update('line_items',form.line_items.map((item,n)=>n===i?{...item,[key]:['quantity','unit_price'].includes(key)?Number(value):value}:item));
+  function startEdit(template){setEditing(template.id);setForm({name:template.name,description:template.description||'',title:template.title||'',summary:template.summary||'',sections:template.sections||[],line_items:template.line_items||[],currency:template.currency||'INR',terms:template.terms||''});setNotice('');}
+  function reset(){setEditing(null);setForm(empty);setError('');setNotice('');}
+  async function save(e){e.preventDefault();setBusy(true);setError('');setNotice('');try{const token=localStorage.getItem('dealdesk_token');const response=await fetch(API+(editing?'/templates/'+editing:'/templates'),{method:editing?'PUT':'POST',cache:'no-store',headers:{'Content-Type':'application/json',...(token?{Authorization:'Bearer '+token}:{})},body:JSON.stringify(form)});const data=await response.json().catch(()=>({}));if(!response.ok)throw new Error(data.error||'Could not save template.');await refresh();reset();setNotice(editing?'Template updated.':'Template created.');}catch(e){setError(e.message);}finally{setBusy(false);}}
+  async function remove(id){if(!window.confirm('Delete this template? Existing proposals created from it will not be affected.'))return;try{const token=localStorage.getItem('dealdesk_token');const response=await fetch(API+'/templates/'+id,{method:'DELETE',headers:token?{Authorization:'Bearer '+token}:{}});if(!response.ok){const data=await response.json().catch(()=>({}));throw new Error(data.error||'Could not delete template.');}await refresh();if(editing===id)reset();}catch(e){setError(e.message);}}
+  return <>
+    <PageHeader eyebrow="REUSABLE CONTENT" title="Proposal templates" description="Create reusable proposal starting points for recurring services. Templates never publish proposals." action={<Link className="btn btn-primary" to="/proposals/new">＋ New proposal</Link>}/>
+    <Notice error={error}/>{notice&&<div className="success-note" role="status">{notice}</div>}
+    <div className="templates-layout">
+      <section className="workspace-panel">
+        <div className="workspace-panel-heading"><div><span className="eyebrow">YOUR LIBRARY</span><h2>Saved templates</h2></div><span className="workspace-count">{templates.length}</span></div>
+        {loading?<Loading/>:templates.length===0?<Empty title="Start with a reusable template" detail="Save a standard service scope, pricing structure and terms to speed up future proposals."/>:<div className="template-list">{templates.map(t=><article className="template-card" key={t.id}><div className="template-card-head"><span className="template-icon">▧</span><div><h3>{t.name}</h3><p>{t.description||'No description added'}</p></div></div><div className="template-meta"><span>{(t.sections||[]).length} scope sections</span><span>{(t.line_items||[]).length} price items</span><span>{t.currency}</span></div><div className="template-actions"><Link className="btn btn-primary" to={'/proposals/new?template='+t.id}>Use template →</Link><button className="btn btn-outline" onClick={()=>startEdit(t)}>Edit</button><button className="btn btn-ghost" onClick={()=>remove(t.id)}>Delete</button></div></article>)}</div>}
+      </section>
+      <section className="workspace-panel template-form-panel"><div className="workspace-panel-heading"><div><span className="eyebrow">{editing?'EDIT TEMPLATE':'TEMPLATE BUILDER'}</span><h2>{editing?'Update template':'Create a template'}</h2></div>{editing&&<button className="btn btn-ghost" onClick={reset}>Cancel</button>}</div>
+        <form className="template-form" onSubmit={save}>
+          <label>Template name<input required maxLength="120" value={form.name} onChange={e=>update('name',e.target.value)} placeholder="e.g. Website design package"/></label>
+          <label>Description<input maxLength="500" value={form.description} onChange={e=>update('description',e.target.value)} placeholder="When should this template be used?"/></label>
+          <label>Default proposal title<input maxLength="200" value={form.title} onChange={e=>update('title',e.target.value)} placeholder="e.g. Website redesign proposal"/></label>
+          <label>Summary<textarea rows="3" maxLength="10000" value={form.summary} onChange={e=>update('summary',e.target.value)}/></label>
+          <div className="template-subheading"><b>Scope sections</b><button type="button" className="btn btn-small btn-outline" onClick={()=>update('sections',[...form.sections,{heading:'',body:''}])}>＋ Add section</button></div>
+          {form.sections.map((s,i)=><div className="template-repeater" key={i}><input aria-label="Section heading" required value={s.heading} onChange={e=>updateSection(i,'heading',e.target.value)} placeholder="Section heading"/><textarea aria-label="Section details" required rows="2" value={s.body} onChange={e=>updateSection(i,'body',e.target.value)} placeholder="Describe the work and deliverables"/><button type="button" className="text-danger" onClick={()=>update('sections',form.sections.filter((_,n)=>n!==i))}>Remove section</button></div>)}
+          <div className="template-subheading"><b>Pricing structure</b><button type="button" className="btn btn-small btn-outline" onClick={()=>update('line_items',[...form.line_items,{description:'',quantity:1,unit_price:0}])}>＋ Add item</button></div>
+          {form.line_items.map((item,i)=><div className="template-price-row" key={i}><input required aria-label="Price item description" value={item.description} onChange={e=>updateItem(i,'description',e.target.value)} placeholder="Description"/><input required aria-label="Quantity" type="number" min="0.01" step="any" value={item.quantity} onChange={e=>updateItem(i,'quantity',e.target.value)}/><input required aria-label="Unit price" type="number" min="0" step="0.01" value={item.unit_price} onChange={e=>updateItem(i,'unit_price',e.target.value)}/><button type="button" className="text-danger" onClick={()=>update('line_items',form.line_items.filter((_,n)=>n!==i))}>×</button></div>)}
+          <label>Currency<select value={form.currency} onChange={e=>update('currency',e.target.value)}>{['INR','USD','EUR','GBP'].map(c=><option key={c}>{c}</option>)}</select></label>
+          <label>Terms and conditions<textarea rows="3" maxLength="10000" value={form.terms} onChange={e=>update('terms',e.target.value)} placeholder="Payment schedule, revisions, exclusions…"/></label>
+          <div className="template-form-actions"><button className="btn btn-primary" disabled={busy}>{busy?'Saving…':editing?'Update template':'Save template'}</button><button type="button" className="btn btn-outline" onClick={reset}>Clear</button></div>
+        </form>
+      </section>
+    </div>
+  </>;
+}
 function ClientsSection() {
   const { proposals, loading, error, updatedAt } = useProposals();
   const [query,setQuery] = useState('');
@@ -224,7 +268,7 @@ function ClaudeSection() {
 }
 export default function WorkspaceSection({ type, session }) {
   return <div className="workspace-section-page">
-    {type==='proposals'&&<ProposalsSection/>}
+    {type==='proposals'&&<ProposalsSection/>}\n    {type==='templates'&&<TemplatesSection/>}
     {type==='clients'&&<ClientsSection/>}
     {type==='follow-ups'&&<FollowUpsSection/>}
     {type==='activity'&&<ActivitySection/>}
