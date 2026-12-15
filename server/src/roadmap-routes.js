@@ -6,7 +6,7 @@ const asText = value => String(value ?? '').trim();
 function pdfEscape(value) {
   return String(value ?? '').normalize('NFKD').replace(/[^\x20-\x7E]/g, '?').replace(/\\/g, '\\\\').replace(/\(/g, '\\(').replace(/\)/g, '\\)');
 }
-function proposalPdf(proposal, milestones = []) {
+function proposalPdf(proposal, milestones = [], payments = []) {
   const lines = [
     'DEALDESK PROPOSAL',
     '',
@@ -177,8 +177,11 @@ export function registerRoadmapRoutes(app, { auth, asyncRoute, query, withTransa
   app.get('/api/proposals/:id/pdf', auth, asyncRoute(async(req,res)=>{
     const proposal=await query('SELECT * FROM proposals WHERE id=$1 AND user_id=$2',[req.params.id,req.user.sub]);
     if(!proposal.rowCount)return res.status(404).json({error:'Proposal not found.'});
-    const milestones=await query('SELECT title,amount,currency,due_date,status FROM payment_milestones WHERE proposal_id=$1 AND user_id=$2 ORDER BY due_date NULLS LAST,created_at',[req.params.id,req.user.sub]);
-    const pdf=proposalPdf(proposal.rows[0],milestones.rows);
+    const [milestones,payments]=await Promise.all([
+      query('SELECT title,amount,currency,due_date,status FROM payment_milestones WHERE proposal_id=$1 AND user_id=$2 ORDER BY due_date NULLS LAST,created_at',[req.params.id,req.user.sub]),
+      query('SELECT amount,currency,payment_date,status,payment_method FROM payments WHERE proposal_id=$1 AND user_id=$2 ORDER BY payment_date,created_at',[req.params.id,req.user.sub])
+    ]);
+    const pdf=proposalPdf(proposal.rows[0],milestones.rows,payments.rows);
     res.set({'Content-Type':'application/pdf','Content-Disposition':`attachment; filename="proposal-${req.params.id}.pdf"`,'Cache-Control':'no-store'});
     res.send(pdf);
   }));
@@ -247,6 +250,43 @@ export function registerRoadmapRoutes(app, { auth, asyncRoute, query, withTransa
       WHERE id=$3 AND user_id=$4 AND status='pending' RETURNING *`,[status,responseNote,req.params.id,req.user.sub]);
     if(!result.rowCount)return res.status(404).json({error:'Pending revision request not found.'});
     res.json(result.rows[0]);
+  }));
+
+
+  // Manual payment records. These are bookkeeping entries only; no payment gateway is called.
+  app.get('/api/payments', auth, asyncRoute(async(req,res)=>{
+    const result=await query('SELECT pay.*,p.title AS proposal_title,p.client_name,m.title AS milestone_title FROM payments pay JOIN proposals p ON p.id=pay.proposal_id LEFT JOIN payment_milestones m ON m.id=pay.milestone_id WHERE pay.user_id=$1 ORDER BY pay.payment_date DESC,pay.created_at DESC',[req.user.sub]);
+    res.json(result.rows);
+  }));
+  app.get('/api/proposals/:id/payments', auth, asyncRoute(async(req,res)=>{
+    const owned=await query('SELECT id FROM proposals WHERE id=$1 AND user_id=$2',[req.params.id,req.user.sub]);
+    if(!owned.rowCount)return res.status(404).json({error:'Proposal not found.'});
+    const result=await query('SELECT * FROM payments WHERE proposal_id=$1 AND user_id=$2 ORDER BY payment_date DESC,created_at DESC',[req.params.id,req.user.sub]);
+    res.json(result.rows);
+  }));
+  app.post('/api/proposals/:id/payments', auth, asyncRoute(async(req,res)=>{
+    const owned=await query('SELECT id,currency FROM proposals WHERE id=$1 AND user_id=$2',[req.params.id,req.user.sub]);
+    if(!owned.rowCount)return res.status(404).json({error:'Proposal not found.'});
+    const amount=Number(req.body?.amount),currency=req.body?.currency||owned.rows[0].currency;
+    const paymentDate=req.body?.payment_date||new Date().toISOString().slice(0,10);
+    const method=asText(req.body?.payment_method),reference=asText(req.body?.reference),note=asText(req.body?.note),milestoneId=req.body?.milestone_id||null;
+    if(!Number.isFinite(amount)||amount<0||!['USD','EUR','GBP','INR'].includes(currency)||!/^\d{4}-\d{2}-\d{2}$/.test(paymentDate)||method.length>80||reference.length>200||note.length>2000)
+      return res.status(400).json({error:'Check payment amount, currency, date, method, reference and note.'});
+    if(milestoneId){const m=await query('SELECT id FROM payment_milestones WHERE id=$1 AND proposal_id=$2 AND user_id=$3',[milestoneId,req.params.id,req.user.sub]);if(!m.rowCount)return res.status(404).json({error:'Payment milestone not found for this proposal.'});}
+    const result=await query('INSERT INTO payments(user_id,proposal_id,milestone_id,amount,currency,payment_date,payment_method,reference,note) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING *',[req.user.sub,req.params.id,milestoneId,amount,currency,paymentDate,method,reference,note]);
+    res.status(201).json(result.rows[0]);
+  }));
+  app.put('/api/payments/:id', auth, asyncRoute(async(req,res)=>{
+    const status=req.body?.status,note=asText(req.body?.note);
+    if(!['recorded','refunded'].includes(status)||note.length>2000)return res.status(400).json({error:'Payment status must be recorded or refunded, with a note under 2,000 characters.'});
+    const result=await query('UPDATE payments SET status=$1,note=$2,updated_at=NOW() WHERE id=$3 AND user_id=$4 RETURNING *',[status,note,req.params.id,req.user.sub]);
+    if(!result.rowCount)return res.status(404).json({error:'Payment record not found.'});
+    res.json(result.rows[0]);
+  }));
+  app.delete('/api/payments/:id', auth, asyncRoute(async(req,res)=>{
+    const result=await query('DELETE FROM payments WHERE id=$1 AND user_id=$2 RETURNING id',[req.params.id,req.user.sub]);
+    if(!result.rowCount)return res.status(404).json({error:'Payment record not found.'});
+    res.status(204).end();
   }));
 
   // Payment tracking records status only; no payment collection or gateway is invoked.
