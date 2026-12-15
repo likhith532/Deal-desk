@@ -3,79 +3,6 @@ import crypto from 'node:crypto';
 const hashToken = token => crypto.createHash('sha256').update(token).digest('hex');
 const asText = value => String(value ?? '').trim();
 
-function pdfEscape(value) {
-  return String(value ?? '').normalize('NFKD').replace(/[^\x20-\x7E]/g, '?').replace(/\\/g, '\\\\').replace(/\(/g, '\\(').replace(/\)/g, '\\)');
-}
-function proposalPdf(proposal, milestones = [], payments = []) {
-  const lines = [
-    'DEALDESK PROPOSAL',
-    '',
-    'Title: ' + proposal.title,
-    'Prepared for: ' + proposal.client_name,
-    'Status: ' + proposal.status,
-    'Currency: ' + proposal.currency,
-    '',
-    'SUMMARY',
-    proposal.summary || 'No summary provided.',
-    '',
-    'SCOPE AND DELIVERABLES'
-  ];
-  for (const section of proposal.sections || []) lines.push(section.heading, section.body, '');
-  lines.push('PRICING');
-  for (const item of proposal.line_items || []) {
-    const amount = Number(item.quantity) * Number(item.unit_price);
-    lines.push(`${item.description} | Qty ${item.quantity} | ${proposal.currency} ${Number(item.unit_price).toFixed(2)} | ${proposal.currency} ${amount.toFixed(2)}`);
-  }
-  const total = (proposal.line_items || []).reduce((sum, item) => sum + Number(item.quantity) * Number(item.unit_price), 0);
-  lines.push('', 'TOTAL: ' + proposal.currency + ' ' + total.toFixed(2));
-  if (proposal.valid_until) lines.push('Valid until: ' + String(proposal.valid_until).slice(0, 10));
-  if (proposal.terms) lines.push('', 'TERMS AND CONDITIONS', proposal.terms);
-  if (milestones.length) {
-    lines.push('', 'PAYMENT MILESTONES');
-    for (const m of milestones) lines.push(`${m.title} | ${m.currency} ${Number(m.amount).toFixed(2)} | ${m.status} | Due: ${m.due_date || 'Not set'}`);
-  }
-  if (payments.length) {
-    lines.push('', 'RECORDED PAYMENTS');
-    for (const p of payments) lines.push(p.currency + ' ' + Number(p.amount).toFixed(2) + ' | ' + p.status + ' | Date: ' + p.payment_date + ' | ' + (p.payment_method || 'Not specified'));
-  }
-  const wrapped = [];
-  for (const raw of lines) {
-    const value = String(raw);
-    if (!value) { wrapped.push(''); continue; }
-    for (let i = 0; i < value.length; i += 92) wrapped.push(value.slice(i, i + 92));
-  }
-  const pages = [];
-  for (let i = 0; i < wrapped.length; i += 48) pages.push(wrapped.slice(i, i + 48));
-  if (!pages.length) pages.push(['DEALDESK PROPOSAL']);
-  const objects = [];
-  objects[1] = '<< /Type /Catalog /Pages 2 0 R >>';
-  objects[3] = '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>';
-  const pageRefs = [];
-  pages.forEach((page, index) => {
-    const pageId = 4 + index * 2;
-    const streamId = pageId + 1;
-    pageRefs.push(pageId + ' 0 R');
-    const commands = ['BT', '/F1 10 Tf', '50 790 Td', '14 TL'];
-    page.forEach(line => commands.push('(' + pdfEscape(line) + ') Tj', 'T*'));
-    commands.push('ET');
-    const stream = commands.join('\n');
-    objects[pageId] = `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R >> >> /Contents ${streamId} 0 R >>`;
-    objects[streamId] = `<< /Length ${Buffer.byteLength(stream)} >>\nstream\n${stream}\nendstream`;
-  });
-  objects[2] = `<< /Type /Pages /Kids [${pageRefs.join(' ')}] /Count ${pages.length} >>`;
-  let output = '%PDF-1.4\n';
-  const offsets = [0];
-  for (let id = 1; id < objects.length; id++) {
-    offsets[id] = Buffer.byteLength(output);
-    output += `${id} 0 obj\n${objects[id]}\nendobj\n`;
-  }
-  const xrefOffset = Buffer.byteLength(output);
-  output += `xref\n0 ${objects.length}\n0000000000 65535 f \n`;
-  for (let id = 1; id < objects.length; id++) output += String(offsets[id]).padStart(10, '0') + ' 00000 n \n';
-  output += `trailer\n<< /Size ${objects.length} /Root 1 0 R >>\nstartxref\n${xrefOffset}\n%%EOF`;
-  return Buffer.from(output, 'binary');
-}
-
 export function registerRoadmapRoutes(app, { auth, asyncRoute, query, withTransaction, publicBase }) {
   // Client CRM: client rows are created/backfilled by an additive proposal trigger.
   app.get('/api/clients', auth, asyncRoute(async (req, res) => {
@@ -149,46 +76,6 @@ export function registerRoadmapRoutes(app, { auth, asyncRoute, query, withTransa
     const result=await query(`INSERT INTO client_contacts(user_id,client_id,proposal_id,contact_type,subject,details)
       VALUES($1,$2,$3,$4,$5,$6) RETURNING *`,[req.user.sub,req.params.id,proposalId,type,subject,details]);
     res.status(201).json(result.rows[0]);
-  }));
-
-  // Immutable proposal snapshots. Restoring a snapshot is itself a new draft edit.
-  app.get('/api/proposals/:id/versions', auth, asyncRoute(async (req,res)=>{
-    const owned=await query('SELECT id FROM proposals WHERE id=$1 AND user_id=$2',[req.params.id,req.user.sub]);
-    if(!owned.rowCount)return res.status(404).json({error:'Proposal not found.'});
-    const result=await query('SELECT id,version_number,actor,created_at FROM proposal_versions WHERE proposal_id=$1 AND user_id=$2 ORDER BY version_number DESC',[req.params.id,req.user.sub]);
-    res.json(result.rows);
-  }));
-  app.get('/api/proposals/:id/versions/:versionId', auth, asyncRoute(async(req,res)=>{
-    const result=await query('SELECT id,version_number,actor,created_at,snapshot FROM proposal_versions WHERE id=$1 AND proposal_id=$2 AND user_id=$3',[req.params.versionId,req.params.id,req.user.sub]);
-    if(!result.rowCount)return res.status(404).json({error:'Proposal version not found.'});
-    res.json(result.rows[0]);
-  }));
-  app.post('/api/proposals/:id/versions/:versionId/restore', auth, asyncRoute(async(req,res)=>{
-    const version=await query('SELECT snapshot FROM proposal_versions WHERE id=$1 AND proposal_id=$2 AND user_id=$3',[req.params.versionId,req.params.id,req.user.sub]);
-    if(!version.rowCount)return res.status(404).json({error:'Proposal version not found.'});
-    const snapshot=version.rows[0].snapshot;
-    const updated=await withTransaction(async client=>{
-      await client.query("SELECT set_config('dealdesk.actor','human',true)");
-      const result=await client.query(`UPDATE proposals SET title=$1,client_name=$2,client_email=$3,summary=$4,sections=$5,line_items=$6,currency=$7,valid_until=$8,terms=$9,updated_at=NOW()
-        WHERE id=$10 AND user_id=$11 AND status='draft' RETURNING *`,[snapshot.title,snapshot.client_name,snapshot.client_email, snapshot.summary,JSON.stringify(snapshot.sections||[]),JSON.stringify(snapshot.line_items||[]),snapshot.currency,snapshot.valid_until||null,snapshot.terms||'',req.params.id,req.user.sub]);
-      if(result.rowCount)await client.query('INSERT INTO proposal_events(proposal_id,type,detail) VALUES($1,$2,$3)',[req.params.id,'edited',JSON.stringify({source:'human',change:'version_restored',version_id:req.params.versionId})]);
-      return result.rows[0];
-    });
-    if(!updated)return res.status(409).json({error:'Only draft proposals can be restored.'});
-    res.json(updated);
-  }));
-
-  // Manual PDF export is read-only and renders the saved proposal and milestone data.
-  app.get('/api/proposals/:id/pdf', auth, asyncRoute(async(req,res)=>{
-    const proposal=await query('SELECT * FROM proposals WHERE id=$1 AND user_id=$2',[req.params.id,req.user.sub]);
-    if(!proposal.rowCount)return res.status(404).json({error:'Proposal not found.'});
-    const [milestones,payments]=await Promise.all([
-      query('SELECT title,amount,currency,due_date,status FROM payment_milestones WHERE proposal_id=$1 AND user_id=$2 ORDER BY due_date NULLS LAST,created_at',[req.params.id,req.user.sub]),
-      query('SELECT amount,currency,payment_date,status,payment_method FROM payments WHERE proposal_id=$1 AND user_id=$2 ORDER BY payment_date,created_at',[req.params.id,req.user.sub])
-    ]);
-    const pdf=proposalPdf(proposal.rows[0],milestones.rows,payments.rows);
-    res.set({'Content-Type':'application/pdf','Content-Disposition':`attachment; filename="proposal-${req.params.id}.pdf"`,'Cache-Control':'no-store'});
-    res.send(pdf);
   }));
 
   // Optional approval gate: it only applies after the owner explicitly requests approval.
