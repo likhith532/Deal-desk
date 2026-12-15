@@ -16,7 +16,7 @@ test('a saved proposal template prefills every proposal field and leaves client 
   await expect(page.getByRole('heading', { name: 'Proposal templates' })).toBeVisible();
 
   await page.getByLabel('Template name').fill('E2E Verification Template');
-  await page.getByLabel('Description').fill('Browser test only');
+  await page.getByPlaceholder('When should this template be used?').fill('Browser test only');
   await page.getByLabel('Default proposal title').fill('E2E Website Redesign');
   await page.getByLabel('Summary').fill('Improve accessibility and usability');
   await page.getByPlaceholder('Section heading').fill('Discovery');
