@@ -4,6 +4,7 @@ import { BrowserRouter, Link, NavLink, Navigate, Route, Routes, useNavigate, use
 import WorkspaceSection from './workspace-sections.jsx';
 import './styles.css';
 import './dashboard-professional.css';
+import './dashboard-reference.css';
 import { buildDuplicatePayload, filterAndSortProposals, proposalsToCsv } from './dashboard-utils.js';
 import { createPollingGate } from './polling.js';
 
@@ -30,74 +31,119 @@ function useSession(){
 }
 
 function AuthPage({mode,session}){const[form,setForm]=useState({name:'',email:'',password:''});const[error,setError]=useState('');const[busy,setBusy]=useState(false);const nav=useNavigate();async function submit(e){e.preventDefault();setError('');setBusy(true);try{const data=await request(`/auth/${mode}`,{method:'POST',body:JSON.stringify(form)});session.login(data);nav('/');}catch(e){setError(e.message);}finally{setBusy(false);}}return <main className="auth-shell"><div className="auth-art"><Logo light/><div className="art-copy"><span className="eyebrow">CLIENT WORK, WITHOUT THE CHASE</span><h1>Good proposals make good work happen.</h1><p>Write with Claude. Review in DealDesk. Send a link that makes it easy to say yes.</p><div className="art-orbit"><div className="orbit-card orbit-one"><span className="mini-icon">✳</span><b>Proposal ready</b><small>Acme Co · Website redesign</small></div><div className="orbit-card orbit-two"><span className="check-dot">✓</span><b>Accepted</b><small>Let's get started.</small></div><div className="orbit-ring"/></div></div><div className="art-bottom">A calm place for the work that moves your business forward.</div></div><div className="auth-panel"><div className="auth-mobile-brand"><Logo/></div><div className="auth-card"><span className="eyebrow">{mode==='login'?'WELCOME BACK':'GET STARTED'}</span><h2>{mode==='login'?'Sign in to DealDesk':'Create your workspace'}</h2><p className="muted">{mode==='login'?'Your proposals are right where you left them.':'One place to draft, send and track client proposals.'}</p><ErrorMessage>{error}</ErrorMessage><form onSubmit={submit} className="form-stack">{mode==='register'&&<label>Your name<input required minLength="2" maxLength="100" value={form.name} onChange={e=>setForm({...form,name:e.target.value})} placeholder="Alex Morgan"/></label>}<label>Email address<input required type="email" value={form.email} onChange={e=>setForm({...form,email:e.target.value})} placeholder="you@studio.com"/></label><label>Password<input required type="password" minLength={mode==='register'?8:1} value={form.password} onChange={e=>setForm({...form,password:e.target.value})} placeholder={mode==='register'?'At least 8 characters':'Your password'}/></label><button className="btn btn-primary btn-wide" disabled={busy}>{busy?'Please wait…':mode==='login'?'Sign in':'Create account'} <span>→</span></button></form><p className="auth-switch">{mode==='login'?"Don't have an account?":"Already have an account?"} <Link to={mode==='login'?'/register':'/login'}>{mode==='login'?'Create one':'Sign in'}</Link></p></div></div></main>;}
-function AppShell({session,children}){const[dark,setDark]=useState(false);return <div className={`app-shell ${dark?'theme-dark':''}`}><aside className="sidebar"><Logo/><div className="workspace-label">WORKSPACE</div><nav><NavLink to="/" end className={({isActive})=>isActive ? "nav-link active" : "nav-link"}><span>⌂</span> Overview</NavLink><NavLink to="/proposals" className={({isActive})=>isActive ? "nav-link active" : "nav-link"}><span>▤</span> Proposals</NavLink><NavLink to="/clients" className={({isActive})=>isActive ? "nav-link active" : "nav-link"}><span>♧</span> Clients</NavLink><NavLink to="/follow-ups" className={({isActive})=>isActive ? "nav-link active" : "nav-link"}><span>◷</span> Follow-ups</NavLink><NavLink to="/activity" className={({isActive})=>isActive ? "nav-link active" : "nav-link"}><span>◉</span> Activity</NavLink><NavLink to="/insights" className={({isActive})=>isActive ? "nav-link active" : "nav-link"}><span>▥</span> Insights</NavLink><NavLink to="/claude" className={({isActive})=>isActive ? "nav-link active" : "nav-link"}><span>✳</span> Claude MCP</NavLink></nav><div className="sidebar-quick"><span>QUICK ACTIONS</span><Link to="/proposals/new" className="btn btn-primary">＋ New proposal</Link><NavLink to="/claude" className="btn btn-sidebar">✳ Connect Claude</NavLink></div><div className="sidebar-bottom"><div className="avatar">{session.user?.name?.slice(0,1).toUpperCase()||'D'}</div><div className="user-meta"><b>{session.user?.name}</b><small>{session.user?.email}</small></div><button className="btn btn-ghost" onClick={session.logout}>Log out</button></div></aside><main className="main-content"><div className="topbar"><div className="breadcrumbs">Dashboard <span>/</span> DealDesk</div><div className="topbar-actions"><span className="topbar-status"><i/> Workspace active</span><button className="theme-toggle" onClick={()=>setDark(v=>!v)}>{dark?'☀ Light mode':'◐ Dark mode'}</button></div></div>{children}</main></div>;}
+function AppShell({session,children}) {
+ const [dark,setDark]=useState(false);
+ const [mobileOpen,setMobileOpen]=useState(false);
+ const initials=(session.user?.name||'D').split(' ').map(x=>x[0]).join('').slice(0,2).toUpperCase();
+ return <div className={"app-shell reference-shell "+(dark?'theme-dark':'')}>
+  <aside className={"sidebar reference-sidebar "+(mobileOpen?'mobile-open':'')}>
+   <Logo/>
+   <button className="workspace-switch" type="button"><span>My Workspace</span><span>⌄</span></button>
+   <nav aria-label="Main navigation">
+    <NavLink to="/" end onClick={()=>setMobileOpen(false)} className={({isActive})=>isActive?"nav-link active":"nav-link"}><span>⌂</span>Overview</NavLink>
+    <NavLink to="/proposals" onClick={()=>setMobileOpen(false)} className={({isActive})=>isActive?"nav-link active":"nav-link"}><span>▤</span>Proposals</NavLink>
+    <NavLink to="/clients" onClick={()=>setMobileOpen(false)} className={({isActive})=>isActive?"nav-link active":"nav-link"}><span>♧</span>Clients</NavLink>
+    <NavLink to="/follow-ups" onClick={()=>setMobileOpen(false)} className={({isActive})=>isActive?"nav-link active":"nav-link"}><span>▣</span>Follow-ups</NavLink>
+    <NavLink to="/activity" onClick={()=>setMobileOpen(false)} className={({isActive})=>isActive?"nav-link active":"nav-link"}><span>⌁</span>Activity</NavLink>
+    <NavLink to="/insights" onClick={()=>setMobileOpen(false)} className={({isActive})=>isActive?"nav-link active":"nav-link"}><span>▥</span>Insights</NavLink>
+    <NavLink to="/claude" onClick={()=>setMobileOpen(false)} className={({isActive})=>isActive?"nav-link active":"nav-link"}><span>✳</span>Claude MCP</NavLink>
+   </nav>
+   <div className="sidebar-quick"><span>ϟ &nbsp; QUICK ACTIONS</span><Link to="/proposals/new" className="btn btn-primary">＋ New Proposal</Link><NavLink to="/claude" className="btn btn-sidebar">✳ Connect Claude</NavLink></div>
+   <div className="sidebar-bottom"><div className="avatar">{initials}</div><div className="user-meta"><b>{session.user?.name||'DealDesk User'}</b><small>{session.user?.email||'Workspace member'}</small></div><button className="btn btn-ghost" onClick={session.logout} aria-label="Log out">⋯</button></div>
+  </aside>
+  <main className="main-content reference-main">
+   <div className="reference-topbar"><button className="mobile-menu-toggle" onClick={()=>setMobileOpen(v=>!v)} aria-label="Toggle navigation">☰</button><div className="breadcrumbs">Dashboard <span>/</span> DealDesk</div><div className="reference-top-actions"><button className="theme-toggle" onClick={()=>setDark(v=>!v)}>{dark?'☀ Light mode':'◐ Dark mode'}</button></div></div>
+   {children}
+  </main>
+ </div>;
+}
 function Stat({label,value,icon}){return <div className="stat-card"><div className="stat-icon">{icon}</div><span>{label}</span><strong>{value}</strong></div>;}
 function Dashboard({session}) {
-  const [proposals,setProposals]=useState([]);
-  const [loading,setLoading]=useState(true);
-  const [error,setError]=useState('');
-  const [lastUpdated,setLastUpdated]=useState(null);
-  const pollGate=useRef(createPollingGate());
-  const load=async(showLoading=false)=>pollGate.current.run(async(isActive)=>{
-    if(showLoading)setLoading(true);
-    try{
-      const rows=await request('/proposals');
-      if(isActive()){setProposals(rows);setError('');setLastUpdated(new Date());}
-    }catch(e){if(isActive())setError(e.message);}
-    finally{if(isActive())setLoading(false);}
-  });
-  useEffect(()=>{
-    pollGate.current.start();
-    load(true);
-    const timer=setInterval(()=>load(false),8000);
-    return()=>{pollGate.current.stop();clearInterval(timer);};
-  },[]);
-  const counts=useMemo(()=>({
-    all:proposals.length,
-    draft:proposals.filter(p=>p.status==='draft').length,
-    published:proposals.filter(p=>p.status==='published').length,
-    accepted:proposals.filter(p=>p.status==='accepted').length,
-    declined:proposals.filter(p=>p.status==='declined').length
-  }),[proposals]);
-  const recent=[...proposals].sort((a,b)=>new Date(b.updated_at||b.created_at||0)-new Date(a.updated_at||a.created_at||0)).slice(0,5);
-  const pending=proposals.filter(p=>p.status==='published').sort((a,b)=>new Date(a.updated_at||0)-new Date(b.updated_at||0)).slice(0,4);
-  const pipeline=[['Drafts',counts.draft,'#d4a34f'],['Live with clients',counts.published,'#557fe0'],['Accepted',counts.accepted,'#249574'],['Declined',counts.declined,'#d97870']];
-  return <AppShell session={session}>
-    <header className="page-header dashboard-header">
-      <div><span className="eyebrow">WORKSPACE OVERVIEW</span><h1>Good afternoon, {session.user?.name?.split(' ')[0]||'there'}.</h1><p>A clear snapshot of your proposal activity and what needs attention.</p></div>
-      <Link className="btn btn-primary" to="/proposals/new">＋ New proposal</Link>
-    </header>
-    <ErrorMessage>{error}</ErrorMessage>
-    <section className="stats-grid dashboard-stats" aria-label="Proposal summary">
-      <Stat label="Total proposals" value={loading?'—':counts.all} icon="▤"/>
-      <Stat label="Drafts to review" value={loading?'—':counts.draft} icon="✎"/>
-      <Stat label="Awaiting client" value={loading?'—':counts.published} icon="↗"/>
-      <Stat label="Accepted" value={loading?'—':counts.accepted} icon="✓"/>
-    </section>
-    <section className="insights-grid overview-grid">
-      <div className="insight-panel">
-        <div className="insight-heading"><div><span className="eyebrow">AT A GLANCE</span><h2>Proposal pipeline</h2></div><Link className="section-link" to="/insights">View insights →</Link></div>
-        {loading?<Spinner/>:<div className="pipeline-list">{pipeline.map(([label,value,color])=><div className="pipeline-row" key={label}><div className="pipeline-label"><span>{label}</span><b>{value}</b></div><div className="pipeline-track"><span style={{width:(counts.all?Math.max(value?2:0,value/counts.all*100):0)+'%',background:color}}/></div></div>)}</div>}
-        <p className="insight-footnote">Status totals are calculated from your saved proposals.</p>
-      </div>
-      <div className="insight-panel followup-panel">
-        <div className="insight-heading"><div><span className="eyebrow">NEXT ACTIONS</span><h2>Follow-up queue</h2></div><Link className="queue-count" to="/follow-ups">{counts.published}</Link></div>
-        {loading?<Spinner/>:pending.length?<div className="followup-list">{pending.map(p=><Link to={'/proposals/'+p.id} className="followup-item" key={p.id}><span className="followup-dot"/><span><b>{p.client_name}</b><small>{p.title}</small></span><strong>{money(p.total,p.currency)}</strong><span className="followup-arrow">→</span></Link>)}</div>:<div className="followup-empty"><span>✓</span><b>You're all caught up</b><small>Published proposals waiting for a client response will appear here.</small></div>}
-        <Link className="text-link" to="/follow-ups">Open follow-ups →</Link>
-      </div>
-    </section>
-    <section className="list-section overview-recent">
-      <div className="section-heading"><div><span className="eyebrow">RECENT ACTIVITY</span><h2>Recently updated proposals</h2></div><Link className="section-link" to="/proposals">View all proposals →</Link></div>
-      {loading?<Spinner/>:recent.length===0?<div className="empty-state"><h3>No proposals yet</h3><p>Create a proposal manually or connect Claude to create your first draft.</p><Link to="/proposals/new" className="btn btn-primary">＋ Create proposal</Link></div>:<div className="overview-recent-list">{recent.map(p=><Link to={'/proposals/'+p.id} className="overview-recent-row" key={p.id}><span className="overview-recent-icon">▤</span><span className="overview-recent-main"><b>{p.title}</b><small>{p.client_name} · Updated {dateLabel(p.updated_at)}</small></span><Status status={p.status}/><strong>{money(p.total,p.currency)}</strong><span className="followup-arrow">→</span></Link>)}</div>}
-      <div className="table-footer"><span>{lastUpdated?'Last synced '+lastUpdated.toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'}):'Waiting for first sync'}</span><span>Refreshes every 8 seconds</span></div>
-    </section>
-    <section className="overview-shortcuts">
-      <Link to="/proposals"><span>▤</span><b>Proposals</b><small>Browse and manage every proposal</small><strong>Open section →</strong></Link>
-      <Link to="/clients"><span>♧</span><b>Clients</b><small>Review client relationships and history</small><strong>Open section →</strong></Link>
-      <Link to="/insights"><span>▥</span><b>Insights</b><small>Explore performance and outcomes</small><strong>Open section →</strong></Link>
-      <Link to="/claude"><span>✳</span><b>Claude MCP</b><small>Manage your private connector</small><strong>Open section →</strong></Link>
-    </section>
-  </AppShell>;
+ const [proposals,setProposals]=useState([]);
+ const [events,setEvents]=useState([]);
+ const [notifications,setNotifications]=useState([]);
+ const [loading,setLoading]=useState(true);
+ const [error,setError]=useState('');
+ const [lastUpdated,setLastUpdated]=useState(null);
+ const [query,setQuery]=useState('');
+ const [period,setPeriod]=useState('month');
+ const pollGate=useRef(createPollingGate());
+ const load=async(showLoading=false)=>pollGate.current.run(async(isActive)=>{
+  if(showLoading)setLoading(true);
+  try {
+   const [rows,activityRows,noticeRows]=await Promise.all([request('/proposals'),request('/activity?limit=6'),request('/notifications')]);
+   if(isActive()){setProposals(rows);setEvents(activityRows);setNotifications(noticeRows);setError('');setLastUpdated(new Date());}
+  } catch(e){if(isActive())setError(e.message);}
+  finally{if(isActive())setLoading(false);}
+ });
+ useEffect(()=>{pollGate.current.start();load(true);const timer=setInterval(()=>load(false),8000);return()=>{pollGate.current.stop();clearInterval(timer);};},[]);
+ const counts=useMemo(()=>({all:proposals.length,draft:proposals.filter(p=>p.status==='draft').length,published:proposals.filter(p=>p.status==='published').length,accepted:proposals.filter(p=>p.status==='accepted').length,declined:proposals.filter(p=>p.status==='declined').length}),[proposals]);
+ const totalViews=proposals.reduce((sum,p)=>sum+Number(p.view_count||0),0);
+ const accepted=proposals.filter(p=>p.status==='accepted');
+ const acceptedValue=accepted.reduce((sum,p)=>sum+Number(p.total||totalOf(p.line_items)),0);
+ const recentEvents=events.slice(0,4);
+ const upcoming=proposals.filter(p=>p.status==='published'&&p.follow_up_at&&new Date(p.follow_up_at)>=new Date()).sort((a,b)=>new Date(a.follow_up_at)-new Date(b.follow_up_at)).slice(0,4);
+ const matched=proposals.filter(p=>(p.title+' '+p.client_name+' '+(p.client_email||'')).toLowerCase().includes(query.toLowerCase())).slice(0,5);
+ const pipeline=[['Drafts',counts.draft,'#f2b544'],['Awaiting Response',counts.published,'#5798ec'],['Accepted',counts.accepted,'#35b879'],['Declined',counts.declined,'#dc6268']];
+ const total=Math.max(counts.all,1);
+ const donutStops=[];let cursor=0;pipeline.forEach((item)=>{const end=cursor+(item[1]/total)*100;donutStops.push(item[2]+' '+cursor+'% '+end+'%');cursor=end;});
+ const donutStyle={background:counts.all?'conic-gradient('+donutStops.join(',')+')':'conic-gradient(#e9edf5 0% 100%)'};
+ const days=period==='week'?7:period==='quarter'?90:30;
+ const cutoff=new Date();cutoff.setDate(cutoff.getDate()-days);
+ const trendRows=accepted.filter(p=>new Date(p.responded_at||p.updated_at||p.created_at)>=cutoff).sort((a,b)=>new Date(a.responded_at||a.updated_at||a.created_at)-new Date(b.responded_at||b.updated_at||b.created_at));
+ let running=0;
+ const trendValues=trendRows.map(p=>{running+=Number(p.total||totalOf(p.line_items));return running;});
+ const maxTrend=Math.max(1,...trendValues);
+ const chartPoints=trendValues.map((v,i)=>({x:20+(i*(560/Math.max(1,trendValues.length-1))),y:116-(v/maxTrend)*82}));
+ const polyline=chartPoints.map(p=>p.x+','+p.y).join(' ');
+ const greetingName='DealDesk';
+ const eventNames={accepted:'Client accepted proposal',viewed:'Client viewed proposal',published:'Published to client',edited:'Proposal updated',created:'Proposal created',declined:'Client declined proposal',unpublished:'Proposal unpublished'};
+ const eventIcons={accepted:'✓',viewed:'◎',published:'➤',edited:'✎',created:'＋',declined:'×',unpublished:'↶'};
+ return <AppShell session={session}>
+  <header className="reference-heading">
+   <div><h1>Good afternoon, {greetingName} 👋</h1><p>Here's a snapshot of your proposal activity, client engagement and business performance.</p></div>
+   <div className="reference-header-actions">
+    <div className="global-search"><span>⌕</span><input aria-label="Search proposals and clients" placeholder="Search proposals, clients..." value={query} onChange={e=>setQuery(e.target.value)}/><kbd>/</kbd>
+     {query&&<div className="search-results">{matched.length?matched.map(p=><Link key={p.id} to={'/proposals/'+p.id}><b>{p.title}</b><small>{p.client_name}</small></Link>):<span>No matching proposals or clients</span>}</div>}
+    </div>
+    <Link to="/activity" className="notification-button" aria-label="Notifications">♧{notifications.length>0&&<i/>}</Link>
+    <div className="header-avatar">{(session.user?.name||'D').slice(0,1).toUpperCase()}</div>
+    <Link className="btn btn-primary reference-new" to="/proposals/new">＋ New Proposal</Link>
+   </div>
+  </header>
+  <ErrorMessage>{error}</ErrorMessage>
+  <section className="reference-stats" aria-label="Proposal metrics">
+   <div className="reference-stat stat-purple"><span className="metric-icon">▤</span><div><small>Total Proposals</small><strong>{loading?'—':counts.all}</strong></div><em>All saved proposals</em></div>
+   <div className="reference-stat stat-orange"><span className="metric-icon">➤</span><div><small>Drafts</small><strong>{loading?'—':counts.draft}</strong></div><em>Ready for review</em></div>
+   <div className="reference-stat stat-green"><span className="metric-icon">✓</span><div><small>Accepted</small><strong>{loading?'—':counts.accepted}</strong></div><em>Client-approved work</em></div>
+   <div className="reference-stat stat-blue"><span className="metric-icon">◎</span><div><small>Total Views</small><strong>{loading?'—':totalViews}</strong></div><em>Recorded client views</em></div>
+  </section>
+  <section className="reference-grid">
+   <article className="reference-card pipeline-card">
+    <div className="reference-card-title"><h2><span className="title-icon purple-icon">▽</span>Proposal Pipeline</h2><Link to="/proposals">View all →</Link></div>
+    {loading?<Spinner/>:<div className="pipeline-visual"><div className="donut-chart" style={donutStyle}><div><strong>{counts.all}</strong><span>{counts.all===1?'Proposal':'Proposals'}</span></div></div><div className="pipeline-legend">{pipeline.map(([label,value,color])=><div key={label}><span className="legend-name"><i style={{background:color}}/>{label}</span><b>{value} <small>({counts.all?Math.round(value/counts.all*100):0}%)</small></b></div>)}</div></div>}
+   </article>
+   <article className="reference-card revenue-card">
+    <div className="reference-card-title"><h2><span className="title-icon purple-icon">▱</span>Revenue Overview</h2><select aria-label="Revenue period" value={period} onChange={e=>setPeriod(e.target.value)}><option value="week">This Week</option><option value="month">This Month</option><option value="quarter">Last 90 Days</option></select></div>
+    <div className="revenue-total"><strong>{money(acceptedValue,accepted[0]?.currency||'INR')}</strong><span>Accepted proposal value</span></div>
+    <div className="revenue-chart">
+     {trendRows.length?<svg viewBox="0 0 600 145" role="img" aria-label="Cumulative accepted proposal value based on recorded client decisions"><defs><linearGradient id="revenueFill" x1="0" x2="0" y1="0" y2="1"><stop offset="0%" stopColor="#4bc58b" stopOpacity=".28"/><stop offset="100%" stopColor="#4bc58b" stopOpacity=".02"/></linearGradient></defs><line x1="20" y1="118" x2="580" y2="118" stroke="#e8edf2"/><polygon points={'20,118 '+polyline+' 580,118'} fill="url(#revenueFill)"/><polyline points={polyline} fill="none" stroke="#35b879" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"/>{chartPoints.map((p,i)=><circle key={i} cx={p.x} cy={p.y} r="3.5" fill="#35b879" stroke="#fff" strokeWidth="2"/>)}</svg>:<div className="chart-empty">No accepted proposal decisions in this period yet.</div>}
+     <div className="chart-dates"><span>{period==='week'?'Last 7 days':period==='quarter'?'Last 90 days':'Last 30 days'}</span><span>Based on recorded acceptance dates</span></div>
+    </div>
+   </article>
+  </section>
+  <section className="reference-grid lower-grid">
+   <article className="reference-card activity-card">
+    <div className="reference-card-title"><h2><span className="title-icon purple-icon">⌁</span>Recent Activity</h2><Link to="/activity">View all →</Link></div>
+    {loading?<Spinner/>:recentEvents.length?<div className="reference-activity-list">{recentEvents.map(e=><Link to={'/proposals/'+e.proposal_id} className="reference-activity-row" key={e.id}><span className={'activity-symbol event-'+e.type}>{eventIcons[e.type]||'•'}</span><span className="activity-copy"><b>{eventNames[e.type]||e.type}</b><small>{e.title} · {e.client_name}</small></span><time>{new Date(e.created_at).toLocaleString(undefined,{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'})}</time></Link>)}</div>:<div className="chart-empty">No activity has been recorded yet.</div>}
+   </article>
+   <article className="reference-card upcoming-card">
+    <div className="reference-card-title"><h2><span className="title-icon purple-icon">▣</span>Upcoming Follow-ups</h2><Link to="/follow-ups">View all →</Link></div>
+    {loading?<Spinner/>:upcoming.length?<div className="upcoming-list">{upcoming.map(p=><Link to={'/proposals/'+p.id} key={p.id} className="upcoming-row"><span className="upcoming-date">{new Date(p.follow_up_at).toLocaleDateString(undefined,{month:'short',day:'numeric'})}</span><span><b>{p.client_name}</b><small>{p.follow_up_note||p.title}</small></span><span>→</span></Link>)}</div>:<div className="upcoming-empty"><span className="calendar-check">✓</span><b>You're all caught up!</b><p>No pending follow-ups at the moment.</p><Link to="/follow-ups">Manage follow-ups →</Link></div>}
+   </article>
+  </section>
+  <div className="reference-sync-note">{lastUpdated?'Last synced '+lastUpdated.toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'}):'Waiting for first sync'} · Dashboard data refreshes every 8 seconds</div>
+ </AppShell>;
 }
 function eventLabel(type){return({created:'Proposal created',edited:'Proposal edited',published:'Published to client',unpublished:'Unpublished',viewed:'Client viewed proposal',accepted:'Client accepted',declined:'Client declined'})[type]||type;}
 function Editor({session,create=false}){const{id}=useParams();const nav=useNavigate();const[form,setForm]=useState(initialProposal);const[status,setStatus]=useState('draft');const[source,setSource]=useState('manual');const[viewCount,setViewCount]=useState(0);const[publicUrl,setPublicUrl]=useState(null);const[events,setEvents]=useState([]);const[response,setResponse]=useState(null);const[loading,setLoading]=useState(!create);const[busy,setBusy]=useState(false);const[error,setError]=useState('');const[notice,setNotice]=useState('');const[copied,setCopied]=useState(false);async function load(){try{const p=await request(`/proposals/${id}`);setForm({title:p.title,client_name:p.client_name,client_email:p.client_email||'',summary:p.summary||'',sections:p.sections||[],line_items:p.line_items||[],currency:p.currency,valid_until:p.valid_until?.slice(0,10)||'',terms:p.terms||''});setStatus(p.status);setSource(p.source);setViewCount(p.view_count||0);setPublicUrl(p.public_url);setEvents(p.events||[]);setResponse(p.response_name?{name:p.response_name,comment:p.response_comment,at:p.responded_at,status:p.status}:null);}catch(e){setError(e.message);}finally{setLoading(false);}}const refreshMeta=async()=>{try{const p=await request(`/proposals/${id}`);setStatus(p.status);setViewCount(p.view_count||0);setPublicUrl(p.public_url);setEvents(p.events||[]);setResponse(p.response_name?{name:p.response_name,comment:p.response_comment,at:p.responded_at,status:p.status}:null);}catch{}};useEffect(()=>{if(!create){load();const timer=setInterval(refreshMeta,8000);return()=>clearInterval(timer);}},[id,create]);const set=(key,value)=>setForm(f=>({...f,[key]:value}));const setSection=(i,key,value)=>setForm(f=>({...f,sections:f.sections.map((s,n)=>n===i?{...s,[key]:value}:s)}));const setItem=(i,key,value)=>setForm(f=>({...f,line_items:f.line_items.map((s,n)=>n===i?{...s,[key]:['quantity','unit_price'].includes(key)?(value===''?'':Number(value)):value}:s)}));async function save(){setBusy(true);setError('');setNotice('');try{const p=create?await request('/proposals',{method:'POST',body:JSON.stringify(form)}):await request(`/proposals/${id}`,{method:'PUT',body:JSON.stringify(form)});if(create){nav(`/proposals/${p.id}`,{replace:true});return;}setNotice('Your changes are saved.');setStatus(p.status);await load();}catch(e){setError(e.message);}finally{setBusy(false);}}async function publish(){setBusy(true);setError('');setNotice('');try{await request(`/proposals/${id}`,{method:'PUT',body:JSON.stringify(form)});const p=await request(`/proposals/${id}/publish`,{method:'POST'});setStatus(p.status);setPublicUrl(p.public_url);setNotice('Your proposal is live. Share the link with your client.');await load();}catch(e){setError(e.message);}finally{setBusy(false);}}async function unpublish(){if(!confirm('Unpublish this proposal? The public link will stop working until you publish again.'))return;setBusy(true);try{await request(`/proposals/${id}/unpublish`,{method:'POST'});await load();setNotice('Proposal unpublished.');}catch(e){setError(e.message);}finally{setBusy(false);}}async function remove(){if(!confirm('Delete this draft permanently?'))return;setBusy(true);try{await request(`/proposals/${id}`,{method:'DELETE'});nav('/');}catch(e){setError(e.message);}finally{setBusy(false);}}async function copy(){try{await navigator.clipboard.writeText(publicUrl);setCopied(true);setTimeout(()=>setCopied(false),1800);}catch{setError('Could not copy the link. Please select and copy it manually.');}}const locked=['accepted','declined'].includes(status);const editable=create||['draft','published'].includes(status);const total=totalOf(form.line_items);if(loading)return <AppShell session={session}><Spinner/></AppShell>;return <AppShell session={session}><div className="editor-top"><Link to="/" className="back-link">← All proposals</Link><div className="editor-top-right">{!create&&<Status status={status}/>}<span className="autosave-label">{source==='claude'?'✳ Created by Claude':'Created manually'}</span></div></div><div className="editor-heading"><div><span className="eyebrow">{create?'NEW BUSINESS':'PROPOSAL EDITOR'}</span><h1>{create?'Create a proposal':form.title||'Untitled proposal'}</h1><p>{create?'Put the important details in one place. You can review everything before it goes live.':'A good proposal is clear, thoughtful and easy to act on.'}</p></div><div className="editor-actions">{!create&&<button className="btn btn-ghost" onClick={remove} disabled={busy||status!=='draft'}>Delete</button>}<button className="btn btn-outline" onClick={save} disabled={busy||!editable}>{busy?'Saving…':'Save changes'}</button>{status==='draft'&&<button className="btn btn-primary" onClick={publish} disabled={busy}>Publish proposal <span>→</span></button>}{status==='published'&&<button className="btn btn-outline" onClick={unpublish} disabled={busy}>Unpublish</button>}</div></div><ErrorMessage>{error}</ErrorMessage>{notice&&<div className="success-note" role="status">✓ {notice}</div>}{publicUrl&&status==='published'&&<section className="published-banner"><div className="published-icon">↗</div><div className="published-copy"><b>You're live. This is your client's link.</b><span>Anyone with the link can view and respond without signing in.</span><div className="published-link"><code>{publicUrl}</code><button onClick={copy}>{copied?'Copied ✓':'Copy link'}</button><a href={publicUrl} target="_blank" rel="noreferrer">Preview ↗</a></div></div><div className="views-badge"><strong>{viewCount}</strong><small>client views</small></div></section>}{response&&<section className="response-card"><span className="response-mark">{status==='accepted'?'✓':'×'}</span><div><span className="eyebrow">CLIENT RESPONSE</span><h3>{response.name} {status==='accepted'?'accepted the proposal':'declined the proposal'}</h3><p>{response.comment||'No comment was added.'}</p><small>Responded {dateLabel(response.at)}</small></div><Status status={status}/></section>}<div className="editor-layout"><div className="editor-form"><section className="form-card"><div className="form-card-heading"><div><span className="eyebrow">01 — THE BASICS</span><h2>Proposal details</h2></div><span className="card-icon">✧</span></div><div className="field-grid"><label className="span-2">Proposal title<input disabled={!editable} value={form.title} onChange={e=>set('title',e.target.value)} placeholder="e.g. Website redesign proposal"/></label><label>Client name<input disabled={!editable} value={form.client_name} onChange={e=>set('client_name',e.target.value)} placeholder="Company or person"/></label><label>Client email <span className="optional">Optional</span><input disabled={!editable} type="email" value={form.client_email} onChange={e=>set('client_email',e.target.value)} placeholder="client@company.com"/></label><label className="span-2">Short summary<textarea disabled={!editable} rows="3" value={form.summary} onChange={e=>set('summary',e.target.value)} placeholder="A short overview of the work and what the client can expect."/></label></div></section><section className="form-card"><div className="form-card-heading"><div><span className="eyebrow">02 — THE PLAN</span><h2>Scope and deliverables</h2></div><button className="btn btn-small btn-outline" disabled={!editable} onClick={()=>set('sections',[...form.sections,{heading:'',body:''}])}>＋ Add section</button></div>{form.sections.length===0?<div className="inline-empty">No sections yet. Add one to outline the work.</div>:form.sections.map((s,i)=><div className="section-editor" key={i}><div className="repeater-heading"><span>SECTION {String(i+1).padStart(2,'0')}</span><button className="text-danger" disabled={!editable} onClick={()=>set('sections',form.sections.filter((_,n)=>n!==i))}>Remove</button></div><input disabled={!editable} value={s.heading} onChange={e=>setSection(i,'heading',e.target.value)} placeholder="Section heading"/><textarea disabled={!editable} rows="4" value={s.body} onChange={e=>setSection(i,'body',e.target.value)} placeholder="Describe the work, process or deliverable…"/></div>)}</section><section className="form-card"><div className="form-card-heading"><div><span className="eyebrow">03 — THE INVESTMENT</span><h2>Pricing</h2></div><label className="currency-select">Currency<select disabled={!editable} value={form.currency} onChange={e=>set('currency',e.target.value)}>{['USD','EUR','GBP','INR'].map(c=><option key={c}>{c}</option>)}</select></label></div><div className="line-items-header"><span>DESCRIPTION</span><span>QTY</span><span>UNIT PRICE</span><span>AMOUNT</span><span/></div>{form.line_items.map((item,i)=><div className="line-item-row" key={i}><input disabled={!editable} aria-label="Line item description" value={item.description} onChange={e=>setItem(i,'description',e.target.value)} placeholder="e.g. Discovery and research"/><input disabled={!editable} aria-label="Quantity" type="number" min="0.01" step="any" value={item.quantity} onChange={e=>setItem(i,'quantity',e.target.value)}/><div className="price-input"><span>{form.currency}</span><input disabled={!editable} aria-label="Unit price" type="number" min="0" step="0.01" value={item.unit_price} onChange={e=>setItem(i,'unit_price',e.target.value)}/></div><strong className="item-amount">{money(Number(item.quantity||0)*Number(item.unit_price||0),form.currency)}</strong><button aria-label="Remove line item" className="remove-row" disabled={!editable} onClick={()=>set('line_items',form.line_items.filter((_,n)=>n!==i))}>×</button></div>)}<button className="add-line" disabled={!editable} onClick={()=>set('line_items',[...form.line_items,{description:'',quantity:1,unit_price:0}])}>＋ Add line item</button><div className="total-row"><span>Total investment</span><strong>{money(total,form.currency)}</strong></div></section><section className="form-card"><div className="form-card-heading"><div><span className="eyebrow">04 — THE DETAILS</span><h2>Terms and timing</h2></div></div><div className="field-grid"><label>Valid until <span className="optional">Optional</span><input disabled={!editable} type="date" value={form.valid_until} onChange={e=>set('valid_until',e.target.value)}/></label><label className="span-2">Terms and conditions<textarea disabled={!editable} rows="4" value={form.terms} onChange={e=>set('terms',e.target.value)} placeholder="Payment schedule, revisions, cancellation terms…"/></label></div></section></div><aside className="editor-side"><div className="side-card"><span className="eyebrow">AT A GLANCE</span><h3>Proposal summary</h3><div className="side-total">{money(total,form.currency)}</div><small>Total investment</small><div className="side-divider"/><div className="side-detail"><span>Client</span><b>{form.client_name||'Not set'}</b></div><div className="side-detail"><span>Line items</span><b>{form.line_items.length}</b></div><div className="side-detail"><span>Sections</span><b>{form.sections.length}</b></div><div className="side-detail"><span>Valid until</span><b>{dateLabel(form.valid_until)}</b></div><div className="side-divider"/><div className="human-note"><span>✳</span><p><b>You're in control.</b><br/>Claude can create and update drafts. Only you can publish a proposal.</p></div></div>{!create&&<div className="side-card activity-card"><span className="eyebrow">THE PAPER TRAIL</span><h3>Activity</h3>{events.length===0?<p className="muted">No activity yet.</p>:<div className="activity-list">{events.map(e=><div className="activity-item" key={e.id}><span className={`activity-dot dot-${e.type}`}/><div><b>{eventLabel(e.type)}</b><small>{new Date(e.created_at).toLocaleString()}</small></div></div>)}</div>}</div>}</aside></div></AppShell>;}
