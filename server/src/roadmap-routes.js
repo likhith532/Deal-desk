@@ -34,6 +34,10 @@ function proposalPdf(proposal, milestones = [], payments = []) {
     lines.push('', 'PAYMENT MILESTONES');
     for (const m of milestones) lines.push(`${m.title} | ${m.currency} ${Number(m.amount).toFixed(2)} | ${m.status} | Due: ${m.due_date || 'Not set'}`);
   }
+  if (payments.length) {
+    lines.push('', 'RECORDED PAYMENTS');
+    for (const p of payments) lines.push(p.currency + ' ' + Number(p.amount).toFixed(2) + ' | ' + p.status + ' | Date: ' + p.payment_date + ' | ' + (p.payment_method || 'Not specified'));
+  }
   const wrapped = [];
   for (const raw of lines) {
     const value = String(raw);
