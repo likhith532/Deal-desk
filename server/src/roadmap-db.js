@@ -99,6 +99,23 @@ export async function initRoadmapDb(query) {
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
   )`);
   await query('CREATE INDEX IF NOT EXISTS payment_milestones_proposal_idx ON payment_milestones(user_id,proposal_id,due_date)');
+  await query(`CREATE TABLE IF NOT EXISTS payments (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    proposal_id UUID NOT NULL REFERENCES proposals(id) ON DELETE CASCADE,
+    milestone_id UUID REFERENCES payment_milestones(id) ON DELETE SET NULL,
+    amount NUMERIC(14,2) NOT NULL CHECK(amount >= 0),
+    currency TEXT NOT NULL CHECK(currency IN ('USD','EUR','GBP','INR')),
+    payment_date DATE NOT NULL DEFAULT CURRENT_DATE,
+    payment_method TEXT NOT NULL DEFAULT '',
+    reference TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'recorded' CHECK(status IN ('recorded','refunded')),
+    note TEXT NOT NULL DEFAULT '',
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+  )`);
+  await query('CREATE INDEX IF NOT EXISTS payments_proposal_date_idx ON payments(user_id,proposal_id,payment_date DESC)');
+
 
   await query(`CREATE TABLE IF NOT EXISTS proposal_approvals (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
