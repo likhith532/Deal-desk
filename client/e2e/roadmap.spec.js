@@ -62,7 +62,7 @@ test('CRM, proposal versions, PDF, manager approval, milestones and client revis
   await expect(page.getByText('Follow up next week.')).toBeVisible();
 
   await page.goto('/payments');
-  await page.getByLabel('Proposal').selectOption({label:/Roadmap E2E Proposal Revised/});
+  await page.getByLabel('Proposal').selectOption({label:'Roadmap E2E Proposal Revised — Roadmap E2E Client'});
   await page.getByLabel('Milestone').fill('Final delivery');
   await page.getByLabel('Amount').fill('500');
   await page.getByRole('button',{name:'Save milestone'}).click();
