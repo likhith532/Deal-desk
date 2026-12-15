@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test';
 import crypto from 'node:crypto';
 
-test('CRM, proposal versions, PDF, manager approval, milestones and client revision requests work together', async ({ page }) => {
+test('CRM, proposal approval, milestones, payments and client revision requests work together', async ({ page }) => {
   const suffix=crypto.randomUUID();
   await page.goto('/register');
   await page.getByLabel('Your name').fill('Roadmap E2E Owner');
@@ -17,7 +17,15 @@ test('CRM, proposal versions, PDF, manager approval, milestones and client revis
   await page.getByLabel('Short summary').fill('A proposal used to verify the additive roadmap modules.');
   await page.getByLabel('Line item description').fill('Design services');
   await page.getByLabel('Unit price').fill('1000');
+  const createProposalResponsePromise=page.waitForResponse(response =>
+    response.url().endsWith('/api/proposals') && response.request().method()==='POST'
+  );
   await page.getByRole('button',{name:'Save changes'}).click();
+  const createProposalResponse=await createProposalResponsePromise;
+  expect(createProposalResponse.ok()).toBeTruthy();
+  const createdProposal=await createProposalResponse.json();
+  const proposalId=createdProposal.id;
+  expect(proposalId).toBeTruthy();
   await expect(page).toHaveURL(/\/proposals\/[0-9a-f-]+$/);
   const proposalUrl=page.url();
 
@@ -56,12 +64,15 @@ test('CRM, proposal versions, PDF, manager approval, milestones and client revis
   await expect(page.getByText('Follow up next week.')).toBeVisible();
 
   await page.goto('/payments');
-  await page.getByLabel('Proposal').first().selectOption({label:'Roadmap E2E Proposal Revised — Roadmap E2E Client'});
+  const milestoneProposal=page.getByLabel('Proposal').first();
+  await expect(milestoneProposal.locator('option').filter({has:page.locator('option')}).first()).toHaveCount(1);
+  await expect(milestoneProposal.locator(`option[value="${proposalId}"]`)).toHaveCount(1);
+  await milestoneProposal.selectOption(proposalId);
   await page.getByLabel('Milestone').fill('Final delivery');
   await page.getByLabel('Amount').first().fill('500');
   await page.getByRole('button',{name:'Save milestone'}).click();
   await expect(page.getByText('Final delivery')).toBeVisible();
-  await page.getByLabel('Proposal').nth(1).selectOption({label:'Roadmap E2E Proposal Revised — Roadmap E2E Client'});
+  await page.getByLabel('Proposal').nth(1).selectOption(proposalId);
   await page.getByLabel('Amount').nth(1).fill('250');
   await page.getByLabel('Method').fill('Bank transfer');
   await page.getByRole('button',{name:'Record payment'}).click();
