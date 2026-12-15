@@ -26,17 +26,19 @@ export function RoadmapWorkspace({type}) {
   const [selected,setSelected]=useState(null);
   const [profile,setProfile]=useState(null);
   const [milestones,setMilestones]=useState([]);
+  const [payments,setPayments]=useState([]);
   const [form,setForm]=useState({name:'',email:'',company:'',phone:''});
   const [profileForm,setProfileForm]=useState({name:'',email:'',company:'',phone:''});
   const [note,setNote]=useState('');
   const [contact,setContact]=useState({contact_type:'call',subject:'',details:''});
   const [payment,setPayment]=useState({proposal_id:'',title:'',amount:'',currency:'INR',due_date:'',note:''});
+  const [paymentRecord,setPaymentRecord]=useState({proposal_id:'',amount:'',currency:'INR',payment_date:new Date().toISOString().slice(0,10),payment_method:'',reference:'',note:''});
   const [error,setError]=useState('');
   const [busy,setBusy]=useState(false);
   async function loadClients(){const rows=await api('/clients');setClients(rows);}
   async function openClient(id){setSelected(id);const data=await api('/clients/'+id);setProfile(data);setProfileForm({name:data.client.name||'',email:data.client.email||'',company:data.client.company||'',phone:data.client.phone||''});}
   async function loadPayments(){
-    const rows=await api('/proposals');setProposals(rows);
+    const [rows,records]=await Promise.all([api('/proposals'),api('/payments')]);setProposals(rows);setPayments(records);
     const all=await Promise.all(rows.map(async p=>({proposal:p,items:await api('/proposals/'+p.id+'/milestones')})));
     setMilestones(all.flatMap(x=>x.items.map(item=>({...item,proposal_title:x.proposal.title,client_name:x.proposal.client_name}))));
   }
@@ -47,6 +49,7 @@ export function RoadmapWorkspace({type}) {
   async function addNote(e){e.preventDefault();await run(async()=>{await api('/clients/'+selected+'/notes',{method:'POST',body:JSON.stringify({note})});setNote('');await openClient(selected);});}
   async function addContact(e){e.preventDefault();await run(async()=>{await api('/clients/'+selected+'/contacts',{method:'POST',body:JSON.stringify(contact)});setContact({contact_type:'call',subject:'',details:''});await openClient(selected);});}
   async function addPayment(e){e.preventDefault();await run(async()=>{await api('/proposals/'+payment.proposal_id+'/milestones',{method:'POST',body:JSON.stringify({...payment,amount:Number(payment.amount),due_date:payment.due_date||null})});setPayment({...payment,title:'',amount:'',due_date:'',note:''});await loadPayments();});}
+  async function addPaymentRecord(e){e.preventDefault();await run(async()=>{await api('/proposals/'+paymentRecord.proposal_id+'/payments',{method:'POST',body:JSON.stringify({...paymentRecord,amount:Number(paymentRecord.amount)})});setPaymentRecord({...paymentRecord,amount:'',reference:'',note:''});await loadPayments();});}
   if(type==='clients')return <div className="workspace-section-page">
     <header className="workspace-page-header"><div><span className="eyebrow">RELATIONSHIPS</span><h1>Client CRM</h1><p>Client profiles, proposal relationships, notes and contact history.</p></div></header>
     {error&&<div className="alert" role="alert">{error}</div>}
@@ -78,7 +81,18 @@ export function RoadmapWorkspace({type}) {
       <label>Note<input value={payment.note} onChange={e=>setPayment({...payment,note:e.target.value})}/></label>
       <button className="btn btn-primary" disabled={busy||!payment.proposal_id}>Save milestone</button>
     </form></section>
-    <section className="workspace-panel"><h2>Recorded milestones</h2>{milestones.length===0?<p>No payment milestones recorded yet.</p>:milestones.map(m=><article className="roadmap-payment-row" key={m.id}><div><b>{m.title}</b><small>{m.proposal_title} · {m.client_name} · Due {m.due_date||'not set'}</small></div><strong>{money(m.amount,m.currency)}</strong><span className={'status status-'+(m.status==='paid'?'accepted':m.status==='cancelled'?'declined':'draft')}>{m.status}</span><select aria-label={'Update '+m.title+' status'} value={m.status} onChange={e=>run(async()=>{await api('/milestones/'+m.id,{method:'PUT',body:JSON.stringify({status:e.target.value})});await loadPayments();})}><option value="pending">Pending</option><option value="paid">Paid</option><option value="cancelled">Cancelled</option></select><button className="btn btn-ghost" onClick={()=>run(async()=>{await api('/milestones/'+m.id,{method:'DELETE'});await loadPayments();})}>Delete</button></article>)}</section>
+    
+    <section className="workspace-panel"><h2>Record a received payment</h2><p>Record money received outside DealDesk. This form does not charge clients or connect to a payment gateway.</p><form className="roadmap-inline-form" onSubmit={addPaymentRecord}>
+      <label>Proposal<select required value={paymentRecord.proposal_id} onChange={e=>{const p=proposals.find(x=>x.id===e.target.value);setPaymentRecord({...paymentRecord,proposal_id:e.target.value,currency:p?.currency||'INR'});}}><option value="">Select proposal</option>{proposals.map(p=><option key={p.id} value={p.id}>{p.title} — {p.client_name}</option>)}</select></label>
+      <label>Amount<input required type="number" min="0" step="0.01" value={paymentRecord.amount} onChange={e=>setPaymentRecord({...paymentRecord,amount:e.target.value})}/></label>
+      <label>Payment date<input type="date" required value={paymentRecord.payment_date} onChange={e=>setPaymentRecord({...paymentRecord,payment_date:e.target.value})}/></label>
+      <label>Method<input value={paymentRecord.payment_method} onChange={e=>setPaymentRecord({...paymentRecord,payment_method:e.target.value})} placeholder="Bank transfer, cash…"/></label>
+      <label>Reference<input value={paymentRecord.reference} onChange={e=>setPaymentRecord({...paymentRecord,reference:e.target.value})}/></label>
+      <label>Note<input value={paymentRecord.note} onChange={e=>setPaymentRecord({...paymentRecord,note:e.target.value})}/></label>
+      <button className="btn btn-primary" disabled={busy||!paymentRecord.proposal_id}>Record payment</button>
+    </form></section>
+    <section className="workspace-panel"><h2>Recorded payments</h2>{payments.length===0?<p>No payments recorded yet.</p>:payments.map(p=><article className="roadmap-payment-row" key={p.id}><div><b>{p.proposal_title}</b><small>{p.client_name} · {p.payment_date} · {p.payment_method||'Method not set'} {p.reference?'· '+p.reference:''}</small></div><strong>{money(p.amount,p.currency)}</strong><span className={'status '+(p.status==='recorded'?'status-accepted':'status-declined')}>{p.status}</span><select aria-label={'Update payment '+p.id+' status'} value={p.status} onChange={e=>run(async()=>{await api('/payments/'+p.id,{method:'PUT',body:JSON.stringify({status:e.target.value,note:p.note||''})});await loadPayments();})}><option value="recorded">Recorded</option><option value="refunded">Refunded</option></select><button className="btn btn-ghost" onClick={()=>run(async()=>{await api('/payments/'+p.id,{method:'DELETE'});await loadPayments();})}>Delete</button></article>)}</section>
+<section className="workspace-panel"><h2>Recorded milestones</h2>{milestones.length===0?<p>No payment milestones recorded yet.</p>:milestones.map(m=><article className="roadmap-payment-row" key={m.id}><div><b>{m.title}</b><small>{m.proposal_title} · {m.client_name} · Due {m.due_date||'not set'}</small></div><strong>{money(m.amount,m.currency)}</strong><span className={'status status-'+(m.status==='paid'?'accepted':m.status==='cancelled'?'declined':'draft')}>{m.status}</span><select aria-label={'Update '+m.title+' status'} value={m.status} onChange={e=>run(async()=>{await api('/milestones/'+m.id,{method:'PUT',body:JSON.stringify({status:e.target.value})});await loadPayments();})}><option value="pending">Pending</option><option value="paid">Paid</option><option value="cancelled">Cancelled</option></select><button className="btn btn-ghost" onClick={()=>run(async()=>{await api('/milestones/'+m.id,{method:'DELETE'});await loadPayments();})}>Delete</button></article>)}</section>
   </div>;
 }
 
