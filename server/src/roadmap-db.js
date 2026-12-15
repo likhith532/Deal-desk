@@ -1,17 +1,5 @@
 export async function initRoadmapDb(query) {
   // Additive roadmap schema. Existing proposal and user records are never replaced.
-  await query(`CREATE TABLE IF NOT EXISTS proposal_versions (
-    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    proposal_id UUID NOT NULL REFERENCES proposals(id) ON DELETE CASCADE,
-    user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-    version_number INTEGER NOT NULL,
-    snapshot JSONB NOT NULL,
-    actor TEXT NOT NULL DEFAULT 'system',
-    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-    UNIQUE(proposal_id, version_number)
-  )`);
-  await query('CREATE INDEX IF NOT EXISTS proposal_versions_user_created_idx ON proposal_versions(user_id, proposal_id, created_at DESC)');
-
   await query(`CREATE TABLE IF NOT EXISTS clients (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -149,26 +137,7 @@ export async function initRoadmapDb(query) {
   )`);
   await query('CREATE INDEX IF NOT EXISTS proposal_revision_requests_proposal_idx ON proposal_revision_requests(user_id,proposal_id,created_at DESC)');
 
-  // Snapshot the OLD draft before its editable content is changed. This trigger
-  // covers both human REST edits and Claude MCP edits without changing either flow.
-  await query(`CREATE OR REPLACE FUNCTION dealdesk_snapshot_draft_proposal() RETURNS trigger AS $$
-    DECLARE next_version INTEGER;
-    BEGIN
-      IF OLD.status = 'draft' AND
-        ROW(OLD.title,OLD.client_name,OLD.client_email,OLD.summary,OLD.sections,OLD.line_items,OLD.currency,OLD.valid_until,OLD.terms)
-        IS DISTINCT FROM
-        ROW(NEW.title,NEW.client_name,NEW.client_email,NEW.summary,NEW.sections,NEW.line_items,NEW.currency,NEW.valid_until,NEW.terms) THEN
-        SELECT COALESCE(MAX(version_number),0)+1 INTO next_version
-        FROM proposal_versions WHERE proposal_id=OLD.id;
-        INSERT INTO proposal_versions(proposal_id,user_id,version_number,snapshot,actor)
-        VALUES(OLD.id,OLD.user_id,next_version,to_jsonb(OLD),
-          COALESCE(NULLIF(current_setting('dealdesk.actor',true),''),'system'));
-      END IF;
-      RETURN NEW;
-    END;
-  $$ LANGUAGE plpgsql`);
+  // Remove the excluded version-history trigger without deleting any existing data.
   await query('DROP TRIGGER IF EXISTS proposals_snapshot_draft ON proposals');
-  await query(`CREATE TRIGGER proposals_snapshot_draft
-    BEFORE UPDATE ON proposals
-    FOR EACH ROW EXECUTE FUNCTION dealdesk_snapshot_draft_proposal()`);
+  await query('DROP FUNCTION IF EXISTS dealdesk_snapshot_draft_proposal()');
 }
