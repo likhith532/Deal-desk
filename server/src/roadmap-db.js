@@ -135,8 +135,9 @@ export async function initRoadmapDb(query) {
     DECLARE next_version INTEGER;
     BEGIN
       IF OLD.status = 'draft' AND
-        (to_jsonb(OLD) - ARRAY['updated_at','client_id']) IS DISTINCT FROM
-        (to_jsonb(NEW) - ARRAY['updated_at','client_id']) THEN
+        ROW(OLD.title,OLD.client_name,OLD.client_email,OLD.summary,OLD.sections,OLD.line_items,OLD.currency,OLD.valid_until,OLD.terms)
+        IS DISTINCT FROM
+        ROW(NEW.title,NEW.client_name,NEW.client_email,NEW.summary,NEW.sections,NEW.line_items,NEW.currency,NEW.valid_until,NEW.terms) THEN
         SELECT COALESCE(MAX(version_number),0)+1 INTO next_version
         FROM proposal_versions WHERE proposal_id=OLD.id;
         INSERT INTO proposal_versions(proposal_id,user_id,version_number,snapshot,actor)
