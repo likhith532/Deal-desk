@@ -195,7 +195,7 @@ export function registerRoadmapRoutes(app, { auth, asyncRoute, query, withTransa
   app.post('/api/proposals/:id/approvals', auth, asyncRoute(async(req,res)=>{
     const name=asText(req.body?.approver_name), email=asText(req.body?.approver_email).toLowerCase();
     const required=req.body?.required!==false;
-    if(name.length<2||name.length>160||!/^\\S+@\\S+\\.\\S+$/.test(email)||email.length>254)
+    if(name.length<2||name.length>160||!/^\S+@\S+\.\S+$/.test(email)||email.length>254)
       return res.status(400).json({error:'Enter a valid approver name and email.'});
     const token=crypto.randomBytes(32).toString('hex');
     const outcome=await withTransaction(async client=>{
