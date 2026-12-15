@@ -58,6 +58,8 @@ test('roadmap modules preserve proposal workflow and enforce workspace boundarie
     const afterRestore=await api('/api/proposals/'+proposalId+'/versions',{token});
     assert.equal(afterRestore.data.length,2,'restoring must preserve the old snapshot and record the replaced draft as another version');
     assert.equal((await api('/api/proposals/'+proposalId+'/versions/'+versions.data[0].id,{token})).data.snapshot.title,'Original Draft');
+    const activityAfterRestore=await api('/api/activity?limit=100',{token});
+    assert.ok(activityAfterRestore.data.some(event=>event.detail?.change==='version_restored'));
 
     const clients=await api('/api/clients',{token});
     assert.equal(clients.response.status,200);
