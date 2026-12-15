@@ -77,6 +77,13 @@ test('roadmap modules preserve proposal workflow and enforce workspace boundarie
     const paid=await api('/api/milestones/'+milestone.data.id,{method:'PUT',token,body:JSON.stringify({status:'paid'})});
     assert.equal(paid.data.status,'paid');
     assert.ok(paid.data.paid_at,'marking paid records a timestamp but does not collect money');
+    const payment=await api('/api/proposals/'+proposalId+'/payments',{method:'POST',token,body:JSON.stringify({amount:250,currency:'INR',payment_method:'Bank transfer',reference:'BANK-TEST-01',milestone_id:milestone.data.id})});
+    assert.equal(payment.response.status,201);
+    assert.equal(payment.data.status,'recorded');
+    const paymentList=await api('/api/payments',{token});
+    assert.ok(paymentList.data.some(x=>x.id===payment.data.id));
+    const refunded=await api('/api/payments/'+payment.data.id,{method:'PUT',token,body:JSON.stringify({status:'refunded',note:'Test refund record'})});
+    assert.equal(refunded.data.status,'refunded');
 
     const pdf=await api('/api/proposals/'+proposalId+'/pdf',{token});
     assert.equal(pdf.response.status,200);
