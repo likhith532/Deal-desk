@@ -89,6 +89,7 @@ test('roadmap modules preserve proposal workflow and enforce workspace boundarie
     assert.equal(pdf.response.status,200);
     assert.match(pdf.response.headers.get('content-type'),/application\/pdf/);
     assert.equal(pdf.data.subarray(0,8).toString(),'%PDF-1.4');
+    assert.ok(pdf.data.toString('binary').includes('250.00'),'PDF export includes manually recorded payment data');
 
     const approval=await api('/api/proposals/'+proposalId+'/approvals',{method:'POST',token,body:JSON.stringify({approver_name:'Manager Reviewer',approver_email:'manager@example.test',required:true})});
     assert.equal(approval.response.status,201);
@@ -111,6 +112,8 @@ test('roadmap modules preserve proposal workflow and enforce workspace boundarie
     assert.equal((await api('/api/proposals/'+proposalId+'/versions',{token:otherToken})).response.status,404);
     assert.equal((await api('/api/clients/'+client.id,{token:otherToken})).response.status,404);
     assert.equal((await api('/api/proposals/'+proposalId+'/milestones',{token:otherToken})).response.status,404);
+    assert.equal((await api('/api/proposals/'+proposalId+'/payments',{token:otherToken})).response.status,404);
+    assert.equal((await api('/api/payments',{token:otherToken})).data.length,0);
   } finally {
     await new Promise(resolve=>server.close(resolve));
     await query('DELETE FROM users WHERE id = ANY($1::uuid[])',[[user.id,other.id]]);
