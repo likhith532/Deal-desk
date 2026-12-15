@@ -268,7 +268,8 @@ function ClaudeSection() {
 }
 export default function WorkspaceSection({ type, session }) {
   return <div className="workspace-section-page">
-    {type==='proposals'&&<ProposalsSection/>}\n    {type==='templates'&&<TemplatesSection/>}
+    {type==='proposals'&&<ProposalsSection/>}
+    {type==='templates'&&<TemplatesSection/>}
     {type==='clients'&&<ClientsSection/>}
     {type==='follow-ups'&&<FollowUpsSection/>}
     {type==='activity'&&<ActivitySection/>}
