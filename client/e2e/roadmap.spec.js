@@ -15,6 +15,8 @@ test('CRM, proposal versions, PDF, manager approval, milestones and client revis
   await page.getByLabel('Client name').fill('Roadmap E2E Client');
   await page.getByLabel('Client email').fill('client-'+suffix+'@example.test');
   await page.getByLabel('Short summary').fill('A proposal used to verify the additive roadmap modules.');
+  await page.getByLabel('Line item description').fill('Design services');
+  await page.getByLabel('Unit price').fill('1000');
   await page.getByRole('button',{name:'Save changes'}).click();
   await expect(page).toHaveURL(/\/proposals\/[0-9a-f-]+$/);
   const proposalUrl=page.url();
