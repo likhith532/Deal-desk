@@ -3,7 +3,7 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import { isInitializeRequest } from '@modelcontextprotocol/sdk/types.js';
 import { query, uniqueSlug, withTransaction } from './db.js';
-import { proposalSchema, totalOf } from './validation.js';
+import { proposalSchema, templateSchema, totalOf } from './validation.js';
 
 const text = value => ({ content: [{ type: 'text', text: typeof value === 'string' ? value : JSON.stringify(value, null, 2) }] });
 const dateString = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
@@ -57,6 +57,7 @@ function makeServer(user) {
     }
     vals.push(id,user.id);
     const updated = await withTransaction(async client => {
+      await client.query("SELECT set_config('dealdesk.actor','claude',true)");
       const result = await client.query(`UPDATE proposals SET ${sets.join(',')},updated_at=NOW() WHERE id=$${vals.length-1} AND user_id=$${vals.length} AND status='draft' RETURNING *`, vals);
       if (!result.rows.length) return null;
       await client.query('INSERT INTO proposal_events(proposal_id,type,detail) VALUES($1,$2,$3)',[id,'edited',JSON.stringify({source:'claude',fields:allowed})]);
@@ -85,6 +86,93 @@ function makeServer(user) {
     const events = await query('SELECT type,detail,created_at FROM proposal_events WHERE proposal_id=$1 ORDER BY created_at DESC LIMIT 20',[id]);
     return text({proposal:rows[0],total:totalOf(rows[0].line_items || []),events:events.rows});
   });
+
+  // Additive roadmap tools. The original four proposal tools above remain unchanged.
+  server.registerTool('list_templates', { title:'List proposal templates', description:'List reusable proposal templates in this workspace.', inputSchema:{} }, async () => {
+    const result=await query('SELECT id,name,description,title,currency,created_at,updated_at FROM proposal_templates WHERE user_id=$1 ORDER BY updated_at DESC',[user.id]);
+    return text(result.rows);
+  });
+  server.registerTool('create_template', { title:'Create proposal template', description:'Save reusable proposal content as a template; this does not create or publish a proposal.', inputSchema:{
+    name:z.string().min(1).max(120),description:z.string().max(500).optional(),title:z.string().max(200).optional(),summary:z.string().max(10000).optional(),
+    sections:z.array(z.object({heading:z.string().min(1).max(160),body:z.string().max(10000)})).max(30).optional(),
+    line_items:z.array(z.object({description:z.string().min(1).max(300),quantity:z.number().positive(),unit_price:z.number().min(0)})).max(100).optional(),
+    currency:z.enum(['USD','EUR','GBP','INR']).optional(),terms:z.string().max(10000).optional()
+  }}, async input => {
+    const d=templateSchema.parse(input);
+    const result=await query('INSERT INTO proposal_templates(user_id,name,description,title,summary,sections,line_items,currency,terms) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING *',[user.id,d.name,d.description,d.title,d.summary,JSON.stringify(d.sections),JSON.stringify(d.line_items),d.currency,d.terms]);
+    return text({success:true,template:result.rows[0]});
+  });
+  server.registerTool('get_template', { title:'Get proposal template', description:'Read one saved template in this workspace.', inputSchema:{id:z.string().uuid()} }, async({id}) => {
+    const result=await query('SELECT * FROM proposal_templates WHERE id=$1 AND user_id=$2',[id,user.id]);
+    return text(result.rowCount?result.rows[0]:{success:false,error:'Template not found.'});
+  });
+  server.registerTool('update_template', { title:'Update proposal template', description:'Update one saved template without changing existing proposals.', inputSchema:{
+    id:z.string().uuid(),name:z.string().min(1).max(120),description:z.string().max(500).optional(),title:z.string().max(200).optional(),
+    summary:z.string().max(10000).optional(),sections:z.array(z.object({heading:z.string().min(1).max(160),body:z.string().max(10000)})).max(30).optional(),
+    line_items:z.array(z.object({description:z.string().min(1).max(300),quantity:z.number().positive(),unit_price:z.number().min(0)})).max(100).optional(),
+    currency:z.enum(['USD','EUR','GBP','INR']).optional(),terms:z.string().max(10000).optional()
+  }}, async({id,...input}) => {
+    const d=templateSchema.parse(input);
+    const result=await query('UPDATE proposal_templates SET name=$1,description=$2,title=$3,summary=$4,sections=$5,line_items=$6,currency=$7,terms=$8,updated_at=NOW() WHERE id=$9 AND user_id=$10 RETURNING *',[d.name,d.description,d.title,d.summary,JSON.stringify(d.sections),JSON.stringify(d.line_items),d.currency,d.terms,id,user.id]);
+    return text(result.rowCount?{success:true,template:result.rows[0]}:{success:false,error:'Template not found.'});
+  });
+  server.registerTool('delete_template', { title:'Delete proposal template', description:'Delete a saved template; existing proposals are not changed.', inputSchema:{id:z.string().uuid()} }, async({id}) => {
+    const result=await query('DELETE FROM proposal_templates WHERE id=$1 AND user_id=$2 RETURNING id',[id,user.id]);
+    return text({success:!!result.rowCount,id});
+  });
+  server.registerTool('list_proposal_versions', { title:'List proposal versions', description:'List immutable snapshots captured before draft edits.', inputSchema:{proposal_id:z.string().uuid()} }, async({proposal_id}) => {
+    const owned=await query('SELECT id FROM proposals WHERE id=$1 AND user_id=$2',[proposal_id,user.id]);
+    if(!owned.rowCount)return text({success:false,error:'Proposal not found.'});
+    const result=await query('SELECT id,version_number,actor,created_at FROM proposal_versions WHERE proposal_id=$1 AND user_id=$2 ORDER BY version_number DESC',[proposal_id,user.id]);
+    return text(result.rows);
+  });
+  server.registerTool('get_proposal_version', { title:'Get proposal version', description:'Read one historical proposal snapshot.', inputSchema:{proposal_id:z.string().uuid(),version_id:z.string().uuid()} }, async({proposal_id,version_id}) => {
+    const result=await query('SELECT id,version_number,actor,created_at,snapshot FROM proposal_versions WHERE id=$1 AND proposal_id=$2 AND user_id=$3',[version_id,proposal_id,user.id]);
+    return text(result.rowCount?result.rows[0]:{success:false,error:'Proposal version not found.'});
+  });
+  server.registerTool('list_clients', { title:'List CRM clients', description:'List client profiles in this workspace, with proposal and note counts.', inputSchema:{} }, async() => {
+    const result=await query('SELECT c.id,c.name,c.email,c.company,c.phone,c.updated_at,COUNT(DISTINCT p.id)::int AS proposal_count,COUNT(DISTINCT n.id)::int AS note_count FROM clients c LEFT JOIN proposals p ON p.client_id=c.id AND p.user_id=c.user_id LEFT JOIN client_notes n ON n.client_id=c.id AND n.user_id=c.user_id WHERE c.user_id=$1 GROUP BY c.id ORDER BY c.updated_at DESC',[user.id]);
+    return text(result.rows);
+  });
+  server.registerTool('get_client_history', { title:'Get client history', description:'Read a client profile, proposal history, notes and contact history.', inputSchema:{client_id:z.string().uuid()} }, async({client_id}) => {
+    const client=await query('SELECT * FROM clients WHERE id=$1 AND user_id=$2',[client_id,user.id]);
+    if(!client.rowCount)return text({success:false,error:'Client not found.'});
+    const [proposals,notes,contacts]=await Promise.all([
+      query('SELECT id,title,status,currency,updated_at FROM proposals WHERE client_id=$1 AND user_id=$2 ORDER BY updated_at DESC',[client_id,user.id]),
+      query('SELECT id,note,created_at FROM client_notes WHERE client_id=$1 AND user_id=$2 ORDER BY created_at DESC',[client_id,user.id]),
+      query('SELECT id,contact_type,subject,details,contacted_at FROM client_contacts WHERE client_id=$1 AND user_id=$2 ORDER BY contacted_at DESC',[client_id,user.id])
+    ]);
+    return text({client:client.rows[0],proposals:proposals.rows,notes:notes.rows,contacts:contacts.rows});
+  });
+  server.registerTool('list_payment_milestones', { title:'List payment milestones', description:'Read payment tracking records; this tool does not collect or transfer money.', inputSchema:{proposal_id:z.string().uuid()} }, async({proposal_id}) => {
+    const owned=await query('SELECT id FROM proposals WHERE id=$1 AND user_id=$2',[proposal_id,user.id]);
+    if(!owned.rowCount)return text({success:false,error:'Proposal not found.'});
+    const result=await query('SELECT * FROM payment_milestones WHERE proposal_id=$1 AND user_id=$2 ORDER BY due_date NULLS LAST,created_at',[proposal_id,user.id]);
+    return text(result.rows);
+  });
+  server.registerTool('create_payment_milestone', { title:'Create payment milestone', description:'Record an expected payment milestone. No payment is collected.', inputSchema:{
+    proposal_id:z.string().uuid(),title:z.string().min(1).max(200),amount:z.number().min(0),currency:z.enum(['USD','EUR','GBP','INR']).optional(),due_date:dateString.optional(),note:z.string().max(2000).optional()
+  }}, async input => {
+    const owned=await query('SELECT id,currency FROM proposals WHERE id=$1 AND user_id=$2',[input.proposal_id,user.id]);
+    if(!owned.rowCount)return text({success:false,error:'Proposal not found.'});
+    const result=await query('INSERT INTO payment_milestones(user_id,proposal_id,title,amount,currency,due_date,note) VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING *',[user.id,input.proposal_id,input.title,input.amount,input.currency||owned.rows[0].currency,input.due_date||null,input.note||'']);
+    return text({success:true,milestone:result.rows[0]});
+  });
+  server.registerTool('list_follow_ups', { title:'List scheduled follow-ups', description:'List published proposals with scheduled human follow-up dates and notes.', inputSchema:{} }, async() => {
+    const result=await query("SELECT id,title,client_name,client_email,follow_up_at,follow_up_note,status FROM proposals WHERE user_id=$1 AND status='published' AND follow_up_at IS NOT NULL ORDER BY follow_up_at ASC",[user.id]);
+    return text(result.rows);
+  });
+  server.registerTool('schedule_follow_up', { title:'Schedule proposal follow-up', description:'Set a reminder date on a published proposal. It does not send client messages.', inputSchema:{
+    proposal_id:z.string().uuid(),follow_up_at:z.string().datetime(),follow_up_note:z.string().max(1000).optional()
+  }}, async({proposal_id,follow_up_at,follow_up_note}) => {
+    const result=await withTransaction(async client=>{
+      const updated=await client.query("UPDATE proposals SET follow_up_at=$1,follow_up_note=$2,updated_at=NOW() WHERE id=$3 AND user_id=$4 AND status='published' RETURNING id,title,follow_up_at,follow_up_note",[follow_up_at,follow_up_note||'',proposal_id,user.id]);
+      if(updated.rowCount)await client.query('INSERT INTO proposal_events(proposal_id,type,detail) VALUES($1,$2,$3)',[proposal_id,'edited',JSON.stringify({source:'claude',change:'follow_up_scheduled'})]);
+      return updated.rows[0];
+    });
+    return text(result?{success:true,follow_up:result}:{success:false,error:'Published proposal not found.'});
+  });
+
   return server;
 }
 
