@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import './workspace-sections.css';
 import { filterAndSortProposals, proposalsToCsv } from './dashboard-utils.js';
 import { createPollingGate } from './polling.js';
+import { RoadmapWorkspace } from './roadmap-workspace.jsx';
 
 const API = '/api';
 const money = (amount, currency = 'USD') => new Intl.NumberFormat(undefined, { style: 'currency', currency, maximumFractionDigits: 2 }).format(Number(amount || 0));
@@ -270,7 +271,8 @@ export default function WorkspaceSection({ type, session }) {
   return <div className="workspace-section-page">
     {type==='proposals'&&<ProposalsSection/>}
     {type==='templates'&&<TemplatesSection/>}
-    {type==='clients'&&<ClientsSection/>}
+    {type==='clients'&&<RoadmapWorkspace type="clients"/>}
+    {type==='payments'&&<RoadmapWorkspace type="payments"/>}
     {type==='follow-ups'&&<FollowUpsSection/>}
     {type==='activity'&&<ActivitySection/>}
     {type==='insights'&&<InsightsSection/>}
