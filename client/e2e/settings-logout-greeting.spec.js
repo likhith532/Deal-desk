@@ -26,12 +26,12 @@ test('settings persist appearance and logout clears the session before redirecti
   const themeToggle = page.getByRole('checkbox', { name: 'Enable dark mode' });
   await themeToggle.check();
   await expect(page.locator('.app-shell')).toHaveClass(/theme-dark/);
-  await expect(page.evaluate(() => localStorage.getItem('dealdesk_theme'))).resolves.toBe('dark');
+  expect(await page.evaluate(() => localStorage.getItem('dealdesk_theme'))).toBe('dark');
 
   await page.getByRole('button', { name: 'Log out of DealDesk' }).click();
   await expect(page).toHaveURL(/\/login$/);
   await expect(page.getByRole('heading', { name: 'Sign in to DealDesk' })).toBeVisible();
-  await expect(page.evaluate(() => localStorage.getItem('dealdesk_token'))).resolves.toBeNull();
+  expect(await page.evaluate(() => localStorage.getItem('dealdesk_token'))).toBeNull();
 
   await page.getByLabel('Email address').fill(email);
   await page.getByLabel('Password').fill('browser-test-password-123');
