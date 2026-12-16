@@ -22,7 +22,7 @@ test('settings persist appearance and logout clears the session before redirecti
 
   await page.getByRole('link', { name: 'Settings' }).click();
   await expect(page.getByRole('heading', { name: 'Settings' })).toBeVisible();
-  await expect(page.getByText(email)).toBeVisible();
+  await expect(page.getByRole('main').getByText(email)).toBeVisible();
   const themeToggle = page.getByRole('checkbox', { name: 'Enable dark mode' });
   await themeToggle.check();
   await expect(page.locator('.app-shell')).toHaveClass(/theme-dark/);
