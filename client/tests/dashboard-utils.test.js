@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildDuplicatePayload, filterAndSortProposals, proposalsToCsv } from '../src/dashboard-utils.js';
+import { buildDuplicatePayload, filterAndSortProposals, getTimeGreeting, proposalsToCsv } from '../src/dashboard-utils.js';
 
 const proposals = [
   { id: '1', title: 'Website redesign', client_name: 'Acme Co', client_email: 'hello@acme.test', status: 'draft', total: 4500, currency: 'USD', view_count: 0, updated_at: '2026-12-13T10:00:00Z', line_items: [{ description: 'Design', quantity: 2, unit_price: 100 }] },
@@ -43,4 +43,19 @@ test('duplicates all editable proposal content into a fresh draft payload', () =
   assert.deepEqual(copy.line_items, []);
   assert.equal(copy.terms, 'Net 15');
   assert.equal('status' in copy, false);
+});
+
+
+test('selects the correct greeting at every local-time boundary', () => {
+  const at = (hour, minute = 0) => new Date(2026, 11, 16, hour, minute);
+  assert.equal(getTimeGreeting(at(4, 59)), 'Good Night');
+  assert.equal(getTimeGreeting(at(5)), 'Good Morning');
+  assert.equal(getTimeGreeting(at(11, 59)), 'Good Morning');
+  assert.equal(getTimeGreeting(at(12)), 'Good Afternoon');
+  assert.equal(getTimeGreeting(at(16, 59)), 'Good Afternoon');
+  assert.equal(getTimeGreeting(at(17)), 'Good Evening');
+  assert.equal(getTimeGreeting(at(20, 59)), 'Good Evening');
+  assert.equal(getTimeGreeting(at(21)), 'Good Night');
+  assert.equal(getTimeGreeting(at(23, 59)), 'Good Night');
+  assert.equal(getTimeGreeting(at(0)), 'Good Night');
 });
