@@ -6,7 +6,7 @@ import { ApprovalPage, RevisionRequestForm, RoadmapProposalPanel } from './roadm
 import './styles.css';
 import './dashboard-professional.css';
 import './dashboard-reference.css';
-import { buildDuplicatePayload, filterAndSortProposals, proposalsToCsv } from './dashboard-utils.js';
+import { buildDuplicatePayload, filterAndSortProposals, getTimeGreeting, proposalsToCsv } from './dashboard-utils.js';
 import { createPollingGate } from './polling.js';
 
 const API='/api';
@@ -33,8 +33,12 @@ function useSession(){
 
 function AuthPage({mode,session}){const[form,setForm]=useState({name:'',email:'',password:''});const[error,setError]=useState('');const[busy,setBusy]=useState(false);const nav=useNavigate();async function submit(e){e.preventDefault();setError('');setBusy(true);try{const data=await request(`/auth/${mode}`,{method:'POST',body:JSON.stringify(form)});session.login(data);nav('/');}catch(e){setError(e.message);}finally{setBusy(false);}}return <main className="auth-shell"><div className="auth-art"><Logo light/><div className="art-copy"><span className="eyebrow">CLIENT WORK, WITHOUT THE CHASE</span><h1>Good proposals make good work happen.</h1><p>Write with Claude. Review in DealDesk. Send a link that makes it easy to say yes.</p><div className="art-orbit"><div className="orbit-card orbit-one"><span className="mini-icon">✳</span><b>Proposal ready</b><small>Acme Co · Website redesign</small></div><div className="orbit-card orbit-two"><span className="check-dot">✓</span><b>Accepted</b><small>Let's get started.</small></div><div className="orbit-ring"/></div></div><div className="art-bottom">A calm place for the work that moves your business forward.</div></div><div className="auth-panel"><div className="auth-mobile-brand"><Logo/></div><div className="auth-card"><span className="eyebrow">{mode==='login'?'WELCOME BACK':'GET STARTED'}</span><h2>{mode==='login'?'Sign in to DealDesk':'Create your workspace'}</h2><p className="muted">{mode==='login'?'Your proposals are right where you left them.':'One place to draft, send and track client proposals.'}</p><ErrorMessage>{error}</ErrorMessage><form onSubmit={submit} className="form-stack">{mode==='register'&&<label>Your name<input required minLength="2" maxLength="100" value={form.name} onChange={e=>setForm({...form,name:e.target.value})} placeholder="Alex Morgan"/></label>}<label>Email address<input required type="email" value={form.email} onChange={e=>setForm({...form,email:e.target.value})} placeholder="you@studio.com"/></label><label>Password<input required type="password" minLength={mode==='register'?8:1} value={form.password} onChange={e=>setForm({...form,password:e.target.value})} placeholder={mode==='register'?'At least 8 characters':'Your password'}/></label><button className="btn btn-primary btn-wide" disabled={busy}>{busy?'Please wait…':mode==='login'?'Sign in':'Create account'} <span>→</span></button></form><p className="auth-switch">{mode==='login'?"Don't have an account?":"Already have an account?"} <Link to={mode==='login'?'/register':'/login'}>{mode==='login'?'Create one':'Sign in'}</Link></p></div></div></main>;}
 function AppShell({session,children}) {
- const [dark,setDark]=useState(false);
+ const navigate=useNavigate();
+ const [dark,setDark]=useState(()=>localStorage.getItem('dealdesk_theme')==='dark');
  const [mobileOpen,setMobileOpen]=useState(false);
+ useEffect(()=>{const syncTheme=()=>setDark(localStorage.getItem('dealdesk_theme')==='dark');window.addEventListener('dealdesk-theme-change',syncTheme);return()=>window.removeEventListener('dealdesk-theme-change',syncTheme);},[]);
+ const toggleTheme=()=>setDark(current=>{const next=!current;localStorage.setItem('dealdesk_theme',next?'dark':'light');return next;});
+ const logout=()=>{session.logout();navigate('/login',{replace:true});};
  const initials=(session.user?.name||'D').split(' ').map(x=>x[0]).join('').slice(0,2).toUpperCase();
  return <div className={"app-shell reference-shell "+(dark?'theme-dark':'')}>
   <aside className={"sidebar reference-sidebar "+(mobileOpen?'mobile-open':'')}>
@@ -50,15 +54,28 @@ function AppShell({session,children}) {
     <NavLink to="/activity" onClick={()=>setMobileOpen(false)} className={({isActive})=>isActive?"nav-link active":"nav-link"}><span>⌁</span>Activity</NavLink>
     <NavLink to="/insights" onClick={()=>setMobileOpen(false)} className={({isActive})=>isActive?"nav-link active":"nav-link"}><span>▥</span>Insights</NavLink>
     <NavLink to="/claude" onClick={()=>setMobileOpen(false)} className={({isActive})=>isActive?"nav-link active":"nav-link"}><span>✳</span>Claude MCP</NavLink>
+    <NavLink to="/settings" onClick={()=>setMobileOpen(false)} className={({isActive})=>isActive?"nav-link active":"nav-link"}><span>⚙</span>Settings</NavLink>
    </nav>
    <div className="sidebar-quick"><span>ϟ &nbsp; QUICK ACTIONS</span><Link to="/proposals/new" className="btn btn-primary">＋ New Proposal</Link><NavLink to="/claude" className="btn btn-sidebar">✳ Connect Claude</NavLink></div>
-   <div className="sidebar-bottom"><div className="avatar">{initials}</div><div className="user-meta"><b>{session.user?.name||'DealDesk User'}</b><small>{session.user?.email||'Workspace member'}</small></div><button className="btn btn-ghost" onClick={session.logout} aria-label="Log out">⋯</button></div>
+   <div className="sidebar-bottom"><div className="avatar">{initials}</div><div className="user-meta"><b>{session.user?.name||'DealDesk User'}</b><small>{session.user?.email||'Workspace member'}</small></div><button className="btn btn-ghost sidebar-logout" onClick={logout} aria-label="Log out">Logout</button></div>
   </aside>
   <main className="main-content reference-main">
-   <div className="reference-topbar"><button className="mobile-menu-toggle" onClick={()=>setMobileOpen(v=>!v)} aria-label="Toggle navigation">☰</button><div className="breadcrumbs">Dashboard <span>/</span> DealDesk</div><div className="reference-top-actions"><button className="theme-toggle" onClick={()=>setDark(v=>!v)}>{dark?'☀ Light mode':'◐ Dark mode'}</button></div></div>
+   <div className="reference-topbar"><button className="mobile-menu-toggle" onClick={()=>setMobileOpen(v=>!v)} aria-label="Toggle navigation">☰</button><div className="breadcrumbs">Dashboard <span>/</span> DealDesk</div><div className="reference-top-actions"><button className="theme-toggle" onClick={toggleTheme}>{dark?'☀ Light mode':'◐ Dark mode'}</button></div></div>
    {children}
   </main>
  </div>;
+}
+function SettingsPage({session}) {
+ const [dark,setDark]=useState(()=>localStorage.getItem('dealdesk_theme')==='dark');
+ const navigate=useNavigate();
+ function changeTheme(value){setDark(value);localStorage.setItem('dealdesk_theme',value?'dark':'light');window.dispatchEvent(new Event('dealdesk-theme-change'));}
+ function logout(){session.logout();navigate('/login',{replace:true});}
+ return <>
+  <header className="settings-heading"><span className="eyebrow">WORKSPACE PREFERENCES</span><h1>Settings</h1><p>Manage your account details and workspace appearance.</p></header>
+  <section className="settings-panel" aria-labelledby="settings-account-title"><div className="settings-panel-heading"><div><h2 id="settings-account-title">Account</h2><p>Your signed-in DealDesk account.</p></div><span className="settings-panel-icon">♙</span></div><dl className="settings-details"><div><dt>Name</dt><dd>{session.user?.name||'DealDesk User'}</dd></div><div><dt>Email address</dt><dd>{session.user?.email||'—'}</dd></div></dl></section>
+  <section className="settings-panel" aria-labelledby="settings-appearance-title"><div className="settings-panel-heading"><div><h2 id="settings-appearance-title">Appearance</h2><p>Choose how DealDesk looks on this device.</p></div><span className="settings-panel-icon">◐</span></div><div className="settings-preference"><div><b>Dark mode</b><small>Save your preference for future visits.</small></div><label className="settings-switch"><input type="checkbox" checked={dark} onChange={e=>changeTheme(e.target.checked)} aria-label="Enable dark mode"/><span/></label></div></section>
+  <section className="settings-panel settings-security" aria-labelledby="settings-security-title"><div className="settings-panel-heading"><div><h2 id="settings-security-title">Security</h2><p>End your current session on this device.</p></div><span className="settings-panel-icon">⌑</span></div><button className="btn btn-outline settings-logout" onClick={logout}>Log out of DealDesk</button></section>
+ </>;
 }
 function Stat({label,value,icon}){return <div className="stat-card"><div className="stat-icon">{icon}</div><span>{label}</span><strong>{value}</strong></div>;}
 function Dashboard({session}) {
@@ -104,7 +121,7 @@ function Dashboard({session}) {
  const eventIcons={accepted:'✓',viewed:'◎',published:'➤',edited:'✎',created:'＋',declined:'×',unpublished:'↶'};
  return <AppShell session={session}>
   <header className="reference-heading">
-   <div><h1>Good afternoon, {greetingName} 👋</h1><p>Here's a snapshot of your proposal activity, client engagement and business performance.</p></div>
+   <div><h1>{getTimeGreeting()}, {greetingName} 👋</h1><p>Here's a snapshot of your proposal activity, client engagement and business performance.</p></div>
    <div className="reference-header-actions">
     <div className="global-search"><span>⌕</span><input aria-label="Search proposals and clients" placeholder="Search proposals, clients..." value={query} onChange={e=>setQuery(e.target.value)}/><kbd>/</kbd>
      {query&&<div className="search-results">{matched.length?matched.map(p=><Link key={p.id} to={'/proposals/'+p.id}><b>{p.title}</b><small>{p.client_name}</small></Link>):<span>No matching proposals or clients</span>}</div>}
@@ -166,6 +183,7 @@ function App(){const session=useSession();if(session.loading)return <Spinner/>;r
  <Route path="/activity" element={<RequireAuth session={session}><AppShell session={session}><WorkspaceSection type="activity" session={session}/></AppShell></RequireAuth>}/>
  <Route path="/insights" element={<RequireAuth session={session}><AppShell session={session}><WorkspaceSection type="insights" session={session}/></AppShell></RequireAuth>}/>
  <Route path="/claude" element={<RequireAuth session={session}><AppShell session={session}><WorkspaceSection type="claude" session={session}/></AppShell></RequireAuth>}/>
+ <Route path="/settings" element={<RequireAuth session={session}><AppShell session={session}><SettingsPage session={session}/></AppShell></RequireAuth>}/>
  <Route path="/proposals/new" element={<RequireAuth session={session}><Editor session={session} create/></RequireAuth>}/>
  <Route path="/proposals/:id" element={<RequireAuth session={session}><Editor session={session}/></RequireAuth>}/>
  <Route path="*" element={<Navigate to="/" replace/>}/>
